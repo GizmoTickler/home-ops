@@ -832,6 +832,47 @@ groups:
     labels:
       component: gateway
       severity: critical
+  - alert: UXGWanSentinelDown
+    annotations:
+      description: 'The UXG wan-sentinel loop (claude-config infra/uxg/wan-health, kept alive by nas01 cron 27) is not
+        running or its keeper is stale. Without it the UXG advertises no default to SC01 (traffic stays on cellular)
+        or, if the loop died with the sentinel up, a Frontier outage with the link still up will not fail over.
+
+        Check: ssh varuntirumala@10.255.255.46 cat /run/wan-sentinel/state; nas01 /var/log/uxg-wan-health.log.'
+      summary: UXG WAN-health sentinel not running (fiber->cellular failover detection degraded)
+    expr: (edge_wan_sentinel_running{job="node-exporter"} == 0) or ((time() - edge_wan_sentinel_last_check_timestamp_seconds{job="node-exporter"}) > 300)
+    for: 5m
+    keep_firing_for: 5m
+    labels:
+      component: gateway
+      severity: critical
+  - alert: FiberWANDownOnCellular
+    annotations:
+      description: 'The UXG wan-sentinel has marked the Frontier WAN unhealthy (pings to 1.1.1.1/8.8.8.8/9.9.9.9 out
+        eth6 failing, or eth6 has no address) and withdrew its BGP default; SC01 is routing internet via the Alta
+        Route10 (T-Mobile). Expect CGNAT, lower speed, and that fast.com/Netflix is capped.
+
+        If edge_wan_sentinel_force_down is 1, this is a manual drain (/run/wan-sentinel.force-down on the UXG).'
+      summary: Fiber WAN unhealthy, internet is on the cellular backup
+    expr: edge_wan_healthy{job="node-exporter"} == 0 and edge_wan_sentinel_running{job="node-exporter"} == 1
+    for: 1m
+    keep_firing_for: 2m
+    labels:
+      component: gateway
+      severity: warning
+  - alert: InternetDownDefaultNotWithdrawn
+    annotations:
+      description: 'Every internet blackbox probe is failing while the UXG still advertises its default to SC01, so
+        the cellular backup is not being used. 2026-12-01 08:26-08:35 EST was this case before the wan-sentinel
+        existed (Frontier dark with the fiber link up). Check the wan-sentinel state on the UXG; to force cellular:
+        ssh varuntirumala@10.255.255.46 touch /run/wan-sentinel.force-down (rm it to return).'
+      summary: Internet down but UXG still holds the default route (no cellular failover)
+    expr: (max(edge_bgp_default_originated{job="node-exporter"}) == 1) and on() (count(probe_success{job="probe/observability/internet"} == 0) == count(probe_success{job="probe/observability/internet"}))
+    for: 3m
+    keep_firing_for: 5m
+    labels:
+      component: gateway
+      severity: critical
   - alert: UXGBBRDegraded
     annotations:
       description: 'UXG-Fiber BBR + fq reconciler on nas01 (cron 25) reports degraded BBR state or stale check (>30m).'
