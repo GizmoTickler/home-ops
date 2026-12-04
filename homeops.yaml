@@ -189,7 +189,7 @@ bootstrap:
   op_vault: Infrastructure
 
 volsync:
-  check_image: docker.io/library/alpine:3.24
+  check_image: docker.io/library/alpine:3.25
 
 state:
   etcd_backup:
