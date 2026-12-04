@@ -111,7 +111,7 @@ services:
     logging: *logging
 
   lego:
-    image: docker.io/goacme/lego:v5.8.2@sha256:35bc1a435059c2404229a97485668e74c1152dd0233fbe896bfc18c3961e6392
+    image: docker.io/goacme/lego:v5.9.0@sha256:25e4405a2a400f7d6a2b2802659b72972555805eb9b91a634def160cf69a47ef
     sysctls: {net.ipv4.tcp_congestion_control: bbr}   # per-netns; never inherit a changed host default
     depends_on: [envoy]
     restart: unless-stopped
