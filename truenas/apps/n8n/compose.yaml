@@ -8,7 +8,7 @@ x-logging: &logging
 
 services:
   n8n:
-    image: docker.io/n8nio/n8n:3.4.1@sha256:95f4fabd308669b35761ccf5b0d0a63526da06135e7e44d19d14694dbfd340be
+    image: docker.io/n8nio/n8n:3.5.3@sha256:73d85edc6dac487862229d38374895863f83256059500002ecda47114e498636
     sysctls: {net.ipv4.tcp_congestion_control: bbr}   # per-netns; never inherit a changed host default
     restart: unless-stopped
     user: "1000:1000"
