@@ -47,7 +47,7 @@ x-net-base: &net-base
 
 services:
   token-broker:
-    image: ghcr.io/home-operations/actions-runner:2.338.2@sha256:2dd7caa094a425c041539447cb0e6ae63cda10b5242773764683b695b8fa5613
+    image: ghcr.io/home-operations/actions-runner:2.339.0@sha256:3e45750261eb93878836409c04d1cd7a36a1c4fa7e77de994d33cb8e70f9a1f2
     sysctls: {net.ipv4.tcp_congestion_control: bbr}   # per-netns; never inherit a changed host default
     restart: unless-stopped
     user: "65532:1001"
@@ -85,7 +85,7 @@ services:
     <<: *net-base
 
   runner-1:
-    image: ghcr.io/home-operations/actions-runner:2.338.2@sha256:2dd7caa094a425c041539447cb0e6ae63cda10b5242773764683b695b8fa5613
+    image: ghcr.io/home-operations/actions-runner:2.339.0@sha256:3e45750261eb93878836409c04d1cd7a36a1c4fa7e77de994d33cb8e70f9a1f2
     restart: unless-stopped
     user: "1001:1001"
     network_mode: service:net-1
@@ -118,7 +118,7 @@ services:
     logging: *logging
 
   runner-2:
-    image: ghcr.io/home-operations/actions-runner:2.338.2@sha256:2dd7caa094a425c041539447cb0e6ae63cda10b5242773764683b695b8fa5613
+    image: ghcr.io/home-operations/actions-runner:2.339.0@sha256:3e45750261eb93878836409c04d1cd7a36a1c4fa7e77de994d33cb8e70f9a1f2
     restart: unless-stopped
     user: "1001:1001"
     network_mode: service:net-2
@@ -151,7 +151,7 @@ services:
     logging: *logging
 
   runner-3:
-    image: ghcr.io/home-operations/actions-runner:2.338.2@sha256:2dd7caa094a425c041539447cb0e6ae63cda10b5242773764683b695b8fa5613
+    image: ghcr.io/home-operations/actions-runner:2.339.0@sha256:3e45750261eb93878836409c04d1cd7a36a1c4fa7e77de994d33cb8e70f9a1f2
     restart: unless-stopped
     user: "1001:1001"
     network_mode: service:net-3
@@ -184,7 +184,7 @@ services:
     logging: *logging
 
   runner-4:
-    image: ghcr.io/home-operations/actions-runner:2.338.2@sha256:2dd7caa094a425c041539447cb0e6ae63cda10b5242773764683b695b8fa5613
+    image: ghcr.io/home-operations/actions-runner:2.339.0@sha256:3e45750261eb93878836409c04d1cd7a36a1c4fa7e77de994d33cb8e70f9a1f2
     restart: unless-stopped
     user: "1001:1001"
     network_mode: service:net-4
