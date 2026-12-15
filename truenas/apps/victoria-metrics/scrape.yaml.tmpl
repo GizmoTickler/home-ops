@@ -398,14 +398,21 @@ scrape_configs:
   relabel_configs:
   - target_label: instance
     replacement: autobrr
-- job_name: cadvisor
-  scrape_interval: 30s
-  static_configs:
-  - targets:
-    - cadvisor:8080
-  relabel_configs:
-  - target_label: instance
-    replacement: nas01
+# HyperCore native appliance + GitOps metrics (/api/v1/metrics) — uncomment once `nas01` is on
+# HyperCore v5.8.6 and its read-only bearer token is provisioned in 1Password & victoria-metrics/app.yaml:
+# - job_name: hypercore
+#   scrape_interval: 30s
+#   scrape_timeout: 10s
+#   scheme: https
+#   metrics_path: /api/v1/metrics
+#   bearer_token_file: /etc/vm/hypercore-nas01.token
+#   tls_config:
+#     insecure_skip_verify: true
+#   static_configs:
+#   - targets:
+#     - nas01.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}:443
+#     labels:
+#       node: nas01
 - job_name: kromgo
   static_configs:
   - targets:
