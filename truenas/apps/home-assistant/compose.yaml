@@ -1,5 +1,5 @@
 # Home Assistant — Home automation with L2 presence on IoT VLAN 20 (192.168.136.20, SGT 12 on SC01)
-# Listens: home-assistant:8123 on the shared `apps` network; https://home-assistant.<domain> via Caddy.
+# Listens: 172.31.200.252:8123 (home-assistant:8123 on the shared `apps` network); https://home-assistant.<domain> via Envoy.
 # Data:    /mnt/flashstor/apps/home-assistant-config (/config; .storage/http trusts 172.31.200.0/24).
 # Managed by truenas/reconciler — edit here and merge (see truenas/README.md).
 x-logging: &logging
@@ -18,7 +18,8 @@ services:
       iot:
         ipv4_address: 192.168.136.20
         gw_priority: 100
-      apps: {}
+      apps:
+        ipv4_address: 172.31.200.252
     volumes:
       - /mnt/flashstor/apps/home-assistant-config:/config
     tmpfs:

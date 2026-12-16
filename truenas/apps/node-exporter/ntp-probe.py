@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import socket
@@ -17,6 +18,9 @@ DEFAULT_TARGETS = (
     ("10.123.123.124", "zonecore-1"),
 )
 NTP_CLIENT_PACKET = b"\x23" + b"\x00" * 47  # LI=0, VN=4, Mode=3 (client)
+PROTECTED_TEXTFILES = frozenset({"ntp_probe.prom", "zfs.prom"})
+HYPERCORE_SYNC_MANIFEST = ".hypercore-textfile-synced.json"
+MAX_SYNC_BYTES = 4 * 1024 * 1024
 
 
 def _escape_label(value: str) -> str:
@@ -116,10 +120,125 @@ def atomic_write_text(path: str, content: str) -> None:
         raise
 
 
+def _load_sync_manifest(manifest_path: str) -> set[str]:
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        if isinstance(data, list):
+            return {
+                name
+                for name in data
+                if isinstance(name, str)
+                and name.endswith(".prom")
+                and not name.startswith(".")
+                and "/" not in name
+                and ".." not in name
+                and name not in PROTECTED_TEXTFILES
+            }
+    except (FileNotFoundError, OSError, json.JSONDecodeError):
+        pass
+    return set()
+
+
+def _is_eligible_prom_name(name: str) -> bool:
+    return (
+        bool(name)
+        and name.endswith(".prom")
+        and not name.startswith(".")
+        and "/" not in name
+        and "\\" not in name
+        and ".." not in name
+        and name not in PROTECTED_TEXTFILES
+    )
+
+
+def sync_hypercore_textfile(
+    src_dir: str,
+    dst_dir: str,
+    *,
+    manifest_path: str | None = None,
+) -> tuple[list[str], list[str]]:
+    """Atomically mirror HyperCore timer .prom files from src_dir into dst_dir.
+
+    Preserves non-synced files (e.g. ntp_probe.prom, zfs.prom), tolerates missing or
+    empty src_dir, writes synced files with 0644 + os.replace, and removes stale
+    previously-synced files tracked in the manifest.
+    Returns (synced_names, removed_names).
+    """
+    if not dst_dir or not os.path.isdir(dst_dir):
+        return [], []
+
+    mpath = manifest_path or os.path.join(dst_dir, HYPERCORE_SYNC_MANIFEST)
+    previous_synced = _load_sync_manifest(mpath)
+    present_names: set[str] = set()
+    synced_names: list[str] = []
+
+    if src_dir and os.path.isdir(src_dir):
+        try:
+            entries = sorted(os.scandir(src_dir), key=lambda e: e.name)
+        except OSError as exc:
+            print(f"ntp-probe textfile sync scan error ({src_dir}): {exc}", file=sys.stderr)
+            return [], []
+
+        for entry in entries:
+            name = entry.name
+            if not _is_eligible_prom_name(name):
+                continue
+            try:
+                if entry.is_symlink() or not entry.is_file(follow_symlinks=False):
+                    continue
+                with open(entry.path, "r", encoding="utf-8") as handle:
+                    content = handle.read(MAX_SYNC_BYTES + 1)
+                if len(content) > MAX_SYNC_BYTES:
+                    print(f"ntp-probe textfile sync skipped oversized file: {name}", file=sys.stderr)
+                    continue
+            except (OSError, UnicodeDecodeError) as exc:
+                print(f"ntp-probe textfile sync read error ({name}): {exc}", file=sys.stderr)
+                if os.path.isfile(os.path.join(dst_dir, name)) and name in previous_synced:
+                    present_names.add(name)
+                continue
+
+            present_names.add(name)
+            dest_path = os.path.join(dst_dir, name)
+            needs_write = True
+            try:
+                st = os.lstat(dest_path)
+                if not os.path.islink(dest_path) and (st.st_mode & 0o777) == 0o644:
+                    with open(dest_path, "r", encoding="utf-8") as existing:
+                        if existing.read(MAX_SYNC_BYTES + 1) == content:
+                            needs_write = False
+            except (FileNotFoundError, OSError, UnicodeDecodeError):
+                needs_write = True
+
+            if needs_write:
+                atomic_write_text(dest_path, content)
+            synced_names.append(name)
+
+    removed_names: list[str] = []
+    for stale in sorted(previous_synced - present_names):
+        if not _is_eligible_prom_name(stale):
+            continue
+        stale_path = os.path.join(dst_dir, stale)
+        try:
+            os.unlink(stale_path)
+            removed_names.append(stale)
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            print(f"ntp-probe textfile sync unlink error ({stale}): {exc}", file=sys.stderr)
+
+    if present_names != previous_synced or (present_names and not os.path.exists(mpath)):
+        atomic_write_text(mpath, json.dumps(sorted(present_names)) + "\n")
+
+    return synced_names, removed_names
+
+
 def main() -> int:
     interval = max(10, int(os.environ.get("INTERVAL_SECONDS", "30")))
     timeout = max(0.5, float(os.environ.get("PROBE_TIMEOUT_SECONDS", "2.0")))
     textfile_path = os.environ.get("TEXTFILE_PATH", "/textfile/ntp_probe.prom")
+    textfile_dir = os.path.dirname(textfile_path) or "/textfile"
+    hypercore_textfile_dir = os.environ.get("HYPERCORE_TEXTFILE_DIR", "/hypercore-textfile")
     targets = parse_targets(os.environ.get("NTP_TARGETS", ""))
 
     stop = threading.Event()
@@ -131,7 +250,7 @@ def main() -> int:
     signal.signal(signal.SIGINT, _handle_signal)
 
     print(
-        f"ntp-probe starting: interval={interval}s timeout={timeout}s targets={targets} textfile={textfile_path}",
+        f"ntp-probe starting: interval={interval}s timeout={timeout}s targets={targets} textfile={textfile_path} hypercore_textfile={hypercore_textfile_dir}",
         file=sys.stderr,
     )
 
@@ -141,6 +260,10 @@ def main() -> int:
             atomic_write_text(textfile_path, body)
         except Exception as exc:  # noqa: BLE001
             print(f"ntp-probe error: {exc}", file=sys.stderr)
+        try:
+            sync_hypercore_textfile(hypercore_textfile_dir, textfile_dir)
+        except Exception as exc:  # noqa: BLE001
+            print(f"ntp-probe textfile sync error: {exc}", file=sys.stderr)
         if stop.wait(interval):
             break
 

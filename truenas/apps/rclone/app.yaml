@@ -1,0 +1,14 @@
+# Reconciled by truenas/reconciler/reconcile.py (see truenas/README.md).
+dirs:
+  - {path: /mnt/flashstor/apps/rclone-config, owner: "0:1000", mode: "0750"}
+files:
+  - {template: rclone.conf.tmpl, dest: /mnt/flashstor/apps/rclone-config/rclone.conf, owner: "0:1000", mode: "0640"}
+  - {template: sync.sh, dest: /mnt/flashstor/apps/rclone-config/sync.sh, owner: "0:1000", mode: "0550"}
+health:
+  tcp: 127.0.0.1:5572
+  netns: rclone
+ui:
+  title: rclone
+  description: "Daily 00:00 Google Drive backup of SeaweedFS (/mnt/flashstor/seaweedfs)"
+  icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/rclone.png
+  home: https://rclone.org

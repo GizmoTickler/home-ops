@@ -1,6 +1,6 @@
 # node-exporter — nas01 host metrics (scraped as job="node-exporter").
 # Listens: 192.168.120.10:9100
-# Textfile collector: /mnt/flashstor/observability/node-exporter/textfile (truenas_apps_gitops_* from the reconciler)
+# Textfile collector: /mnt/flashstor/observability/node-exporter/textfile (zfs.prom, ntp_probe.prom, + HyperCore timers synced from /var/lib/hypercore/timers/textfile:ro)
 # Managed by truenas/reconciler — edit here and merge (see truenas/README.md).
 x-logging: &logging
   driver: json-file
@@ -69,6 +69,7 @@ services:
       PROBE_TIMEOUT_SECONDS: "2.0"
       NTP_TARGETS: "zonecore-0=10.123.123.123,zonecore-1=10.123.123.124"
       TEXTFILE_PATH: /textfile/ntp_probe.prom
+      HYPERCORE_TEXTFILE_DIR: /hypercore-textfile
     command: ["python3", "-u", "/config/ntp-probe.py"]
     cap_drop: [ALL]
     security_opt:
@@ -77,6 +78,7 @@ services:
     volumes:
       - /mnt/flashstor/apps/node-exporter-config/ntp-probe.py:/config/ntp-probe.py:ro
       - /mnt/flashstor/observability/node-exporter/textfile:/textfile
+      - /var/lib/hypercore/timers/textfile:/hypercore-textfile:ro
     deploy:
       resources:
         limits: {cpus: "0.1", memory: 32M}
