@@ -140,7 +140,7 @@ endpoints:
     group: Network
     url: 10.53.53.53
     dns:
-      query-name: nas01.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
+      query-name: hc1.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
       query-type: A
     interval: 1m
     conditions:
@@ -149,22 +149,22 @@ endpoints:
     group: Network
     url: 10.53.53.54
     dns:
-      query-name: nas01.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
+      query-name: hc1.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
       query-type: A
     interval: 1m
     conditions:
       - "[DNS_RCODE] == NOERROR"
 
   # ---- Management UIs. ----
-  - name: TrueNAS (nas01)
+  - name: HyperCore (hc1)
     group: Management
-    url: https://nas01.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
+    url: https://hc1.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}/api/v1/health
     interval: 1m
     conditions:
       - "[STATUS] == 200"
-  - name: Proxmox (pve)
+  - name: HyperCore (hc0)
     group: Management
-    url: https://pve.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}:8006
+    url: https://hc0.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}/api/v1/health
     interval: 1m
     conditions:
       - "[STATUS] == 200"

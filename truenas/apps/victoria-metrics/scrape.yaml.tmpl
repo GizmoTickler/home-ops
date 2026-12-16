@@ -18,9 +18,9 @@ scrape_configs:
   static_configs:
   - targets:
     - sc01.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
-    - nas01.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
+    - hc1.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
     - nas01-console.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
-    - pve.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
+    - hc0.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
     - pve-console.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
     - unifi.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
     - alta-control.management.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
@@ -229,7 +229,7 @@ scrape_configs:
 - job_name: staticScrape/observability/nas-node-exporter/0
   static_configs:
   - targets:
-    - nas01.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}:9100
+    - hc1.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}:9100
     labels:
       job: node-exporter
   honor_labels: false
@@ -240,7 +240,7 @@ scrape_configs:
 - job_name: staticScrape/observability/nas-smartctl-exporter/0
   static_configs:
   - targets:
-    - nas01.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}:9633
+    - hc1.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}:9633
     labels:
       job: smartctl-exporter
   honor_labels: false
@@ -398,21 +398,23 @@ scrape_configs:
   relabel_configs:
   - target_label: instance
     replacement: autobrr
-# HyperCore native appliance + GitOps metrics (/api/v1/metrics) — uncomment once `nas01` is on
-# HyperCore v5.8.6 and its read-only bearer token is provisioned in 1Password & victoria-metrics/app.yaml:
+# HyperCore native appliance + GitOps metrics (/api/v1/metrics) — uncomment once `hc0`/`hc1` are on
+# HyperCore v5.8.6 and read-only bearer tokens are provisioned in 1Password & victoria-metrics/app.yaml:
 # - job_name: hypercore
 #   scrape_interval: 30s
 #   scrape_timeout: 10s
 #   scheme: https
 #   metrics_path: /api/v1/metrics
-#   bearer_token_file: /etc/vm/hypercore-nas01.token
-#   tls_config:
-#     insecure_skip_verify: true
+#   bearer_token_file: /etc/vm/hypercore-hc1.token
 #   static_configs:
 #   - targets:
-#     - nas01.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}:443
+#     - hc1.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}:443
 #     labels:
-#       node: nas01
+#       node: hc1
+#   - targets:
+#     - hc0.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}:443
+#     labels:
+#       node: hc0
 - job_name: kromgo
   static_configs:
   - targets:

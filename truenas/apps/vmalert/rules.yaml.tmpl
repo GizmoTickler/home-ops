@@ -186,8 +186,8 @@ groups:
 
         the POSTINIT script (id 8) / cron job (id 22).'
       runbook_url: https://docs.victoriametrics.com/
-      summary: nas01 br0 MTU is {{ $value }}, expected 9000
-    expr: node_network_mtu_bytes{instance=~"nas01.*", device="br0"} != 9000
+      summary: hc1 br0 MTU is {{ $value }}, expected 9000
+    expr: node_network_mtu_bytes{instance=~"(nas01|hc1).*", device="br0"} != 9000
     for: 10m
     keep_firing_for: 5m
     labels:
@@ -203,8 +203,8 @@ groups:
 
         ports ens786f0/f1 (VLANs 1201/1202) were retired 2026-11-14.'
       runbook_url: https://docs.victoriametrics.com/
-      summary: nas01 {{ $labels.device }} MTU is {{ $value }}, expected 9000
-    expr: node_network_mtu_bytes{instance=~"nas01.*", device=~"bond0|eno1|eno2|ens787f0|ens787f1"} != 9000
+      summary: hc1 {{ $labels.device }} MTU is {{ $value }}, expected 9000
+    expr: node_network_mtu_bytes{instance=~"(nas01|hc1).*", device=~"bond0|eno1|eno2|ens787f0|ens787f1"} != 9000
     for: 10m
     keep_firing_for: 5m
     labels:
@@ -1313,7 +1313,7 @@ groups:
         '
       runbook_url: https://runbooks.prometheus-operator.dev/runbooks/node/nodememoryhighutilization
       summary: Host is running out of memory.
-    expr: (100 - ((node_memory_MemAvailable_bytes{job="node-exporter",instance!~"nas01\\..*"} / node_memory_MemTotal_bytes{job="node-exporter",instance!~"nas01\\..*"}) * 100)) > 90
+    expr: (100 - ((node_memory_MemAvailable_bytes{job="node-exporter",instance!~"(nas01|hc1)\\..*"} / node_memory_MemTotal_bytes{job="node-exporter",instance!~"(nas01|hc1)\\..*"}) * 100)) > 90
     for: 15m
     labels:
       severity: warning
