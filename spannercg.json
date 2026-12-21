@@ -1,0 +1,6 @@
+{
+  "repoId": "GizmoTickler/home-ops",
+  "exclude": [
+    "**/testData/"
+  ]
+}
