@@ -56,6 +56,10 @@ static_resources:
     generic_secret:
       secret:
         inline_string: '{{ op://Infrastructure/spanner-omni/OIDC_CLIENT_SECRET }}'
+  - name: oidc_spannercg
+    generic_secret:
+      secret:
+        inline_string: '{{ op://Infrastructure/spannercg-dashboard/OIDC_CLIENT_SECRET }}'
   - name: oidc_vmauth
     generic_secret:
       secret:
@@ -559,6 +563,19 @@ static_resources:
                   envoy.filters.http.oauth2/spanner:
                     '@type': type.googleapis.com/envoy.config.route.v3.FilterConfig
                     config: {}
+            - name: spannercg
+              domains:
+              - spannercg.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
+              routes:
+              - match:
+                  prefix: /
+                route:
+                  cluster: spannercg
+                  timeout: 0s
+                typed_per_filter_config:
+                  envoy.filters.http.oauth2/spannercg:
+                    '@type': type.googleapis.com/envoy.config.route.v3.FilterConfig
+                    config: {}
             - name: gatus
               domains:
               - status.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
@@ -1044,6 +1061,44 @@ static_resources:
                     oauth_nonce: OauthNonce-spanner
                     code_verifier: OauthCodeVerifier-spanner
                 redirect_uri: https://spanner.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}/oauth2/callback
+                redirect_path_matcher:
+                  path:
+                    exact: /oauth2/callback
+                signout_path:
+                  path:
+                    exact: /oauth2/logout
+                auth_scopes:
+                - openid
+                - email
+                - profile
+                - groups
+                preserve_authorization_header: true
+          - name: envoy.filters.http.oauth2/spannercg
+            disabled: true
+            typed_config:
+              '@type': type.googleapis.com/envoy.extensions.filters.http.oauth2.v3.OAuth2
+              config:
+                token_endpoint:
+                  cluster: pocket_id
+                  uri: https://id.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}/api/oidc/token
+                  timeout: 15s
+                authorization_endpoint: https://id.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}/authorize
+                end_session_endpoint: https://id.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}/api/oidc/end-session
+                credentials:
+                  client_id: '{{ op://Infrastructure/spannercg-dashboard/OIDC_CLIENT_ID }}'
+                  token_secret:
+                    name: oidc_spannercg
+                  hmac_secret:
+                    name: oauth2_hmac
+                  cookie_names:
+                    bearer_token: AccessToken-spannercg
+                    oauth_hmac: OauthHMAC-spannercg
+                    oauth_expires: OauthExpires-spannercg
+                    id_token: IdToken-spannercg
+                    refresh_token: RefreshToken-spannercg
+                    oauth_nonce: OauthNonce-spannercg
+                    code_verifier: OauthCodeVerifier-spannercg
+                redirect_uri: https://spannercg.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}/oauth2/callback
                 redirect_path_matcher:
                   path:
                     exact: /oauth2/callback
@@ -1839,6 +1894,31 @@ static_resources:
               socket_address:
                 address: spanner-omni
                 port_value: 15026
+  - name: spannercg
+    cluster_type:
+      name: envoy.clusters.dns
+      typed_config:
+        '@type': type.googleapis.com/envoy.extensions.clusters.dns.v3.DnsCluster
+        dns_lookup_family: V4_ONLY
+        dns_refresh_rate: 5s
+    connect_timeout: 5s
+    health_checks:
+    - timeout: 5s
+      interval: 30s
+      no_traffic_interval: 30s
+      unhealthy_threshold: 3
+      healthy_threshold: 1
+      http_health_check:
+        path: /
+    load_assignment:
+      cluster_name: spannercg
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address:
+              socket_address:
+                address: spanner-omni
+                port_value: 7317
   - name: victoria_metrics
     cluster_type:
       name: envoy.clusters.dns

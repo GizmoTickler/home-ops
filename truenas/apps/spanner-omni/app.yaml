@@ -1,10 +1,12 @@
 dirs:
   - {path: /mnt/flashstor/apps/spanner-omni-data, owner: "0:0", mode: "0755"}
   - {path: /mnt/flashstor/apps/spanner-omni-config, owner: "0:0", mode: "0700"}
+  - {path: /mnt/flashstor/apps/spannercg-dashboard, owner: "1000:1000", mode: "0755"}
 files:
   - {template: ca.crt.tmpl, dest: /mnt/flashstor/apps/spanner-omni-config/ca.crt, owner: "0:0", mode: "0600"}
   - {template: server.crt.tmpl, dest: /mnt/flashstor/apps/spanner-omni-config/server.crt, owner: "0:0", mode: "0600"}
   - {template: server.key.tmpl, dest: /mnt/flashstor/apps/spanner-omni-config/server.key, owner: "0:0", mode: "0600"}
+  - {template: dashboard-server.js, dest: /mnt/flashstor/apps/spannercg-dashboard/server.js, owner: "1000:1000", mode: "0644"}
 health:
   tcp: 127.0.0.1:15000
   netns: spanner-omni

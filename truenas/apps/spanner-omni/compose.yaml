@@ -1,7 +1,8 @@
 # Spanner Omni — self-hosted single-server Google Spanner (Developer Edition, 4 vCPU / 16 GiB) for SpannerCG code graphs.
 # Listens: 192.168.123.154:443 (mTLS via sidecar -> 127.0.0.1:15000 gRPC inside shared netns)
-#          spanner-omni:15026 on the shared `apps` network (Web Console via Envoy https://spanner.<domain>)
-# Data: /mnt/flashstor/apps/spanner-omni-data, /mnt/flashstor/apps/spanner-omni-config
+#          spanner-omni:15026 on `apps` (Spanner Omni Console via Envoy https://spanner.<domain>)
+#          spanner-omni:7317  on `apps` (SpannerCG Dashboard via Envoy https://spannercg.<domain>)
+# Data: /mnt/flashstor/apps/spanner-omni-data, /mnt/flashstor/apps/spanner-omni-config, /mnt/flashstor/apps/spannercg-dashboard
 # Managed by truenas/reconciler — edit here and merge (see truenas/README.md).
 x-logging: &logging
   driver: json-file
@@ -12,6 +13,7 @@ services:
     image: us-docker.pkg.dev/spanner-omni/images/spanner-omni:2026.r4-lts.1@sha256:22ece4b77a8de04b47d9506b9c09e675d909a184e1cf98a20cc41bf2259aef48
     sysctls: {net.ipv4.tcp_congestion_control: bbr}
     restart: unless-stopped
+    stop_grace_period: 60s
     environment:
       TZ: America/New_York
     command:
@@ -40,14 +42,45 @@ services:
       - --
       - /google/spanner/bin/omni-jre/bin/java
     command:
-      - -Xmx512m
+      - -Xms512m
+      - -Xmx1536m
       - -jar
       - /google/spanner/bin/spanner-console
       - --deployment-endpoint=localhost:15000
       - --base-port=15026
     deploy:
       resources:
-        limits: {cpus: "1", memory: 1024M}
+        limits: {cpus: "4", memory: 2048M}
+    logging: *logging
+
+  spannercg-dashboard:
+    image: docker.io/library/node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+    restart: unless-stopped
+    user: "1000:1000"
+    network_mode: service:spanner-omni
+    depends_on:
+      - spanner-omni
+    environment:
+      TZ: America/New_York
+      SPANNERCG_SPANNER_BACKEND: omni
+      SPANNERCG_SPANNER_ENDPOINT: 127.0.0.1:15000
+      SPANNERCG_REGISTRY_DATABASE: codegraph-registry
+      DASHBOARD_HOST: 0.0.0.0
+      DASHBOARD_PORT: "7317"
+    command:
+      - node
+      - /app/server.js
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,uid=1000,gid=1000
+    volumes:
+      - /mnt/flashstor/apps/spannercg-dashboard:/app:ro
+    deploy:
+      resources:
+        limits: {cpus: "2", memory: 1024M}
     logging: *logging
 
   mtls-proxy:
@@ -75,4 +108,5 @@ networks:
     external: true
 
 x-portals:
-  - {name: Web Console, scheme: https, host: "spanner.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}", port: 443, path: /}
+  - {name: SpannerCG Dashboard, scheme: https, host: "spannercg.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}", port: 443, path: /}
+  - {name: Spanner Console, scheme: https, host: "spanner.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}", port: 443, path: /}
