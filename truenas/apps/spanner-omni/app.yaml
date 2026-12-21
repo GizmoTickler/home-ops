@@ -1,0 +1,18 @@
+dirs:
+  - {path: /mnt/flashstor/apps/spanner-omni-data, owner: "0:0", mode: "0755"}
+  - {path: /mnt/flashstor/apps/spanner-omni-config, owner: "0:0", mode: "0700"}
+files:
+  - {template: ca.crt.tmpl, dest: /mnt/flashstor/apps/spanner-omni-config/ca.crt, owner: "0:0", mode: "0600"}
+  - {template: server.crt.tmpl, dest: /mnt/flashstor/apps/spanner-omni-config/server.crt, owner: "0:0", mode: "0600"}
+  - {template: server.key.tmpl, dest: /mnt/flashstor/apps/spanner-omni-config/server.key, owner: "0:0", mode: "0600"}
+health:
+  tcp: 127.0.0.1:15000
+  netns: spanner-omni
+  timeout: 120
+  min_ready: 5
+ui:
+  title: Spanner Omni
+  description: "Self-hosted Google Spanner single-server (4 vCPU / 16 GiB) for SpannerCG code graphs"
+  icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/google-cloud.png
+  home: https://github.com/cloudspannerecosystem/spannercg
+  service: spanner-omni

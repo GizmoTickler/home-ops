@@ -1,0 +1,45 @@
+# Spanner Omni — self-hosted single-server Google Spanner (Developer Edition, 4 vCPU / 16 GiB) for SpannerCG code graphs.
+# Listens: 192.168.120.10:15443 (mTLS via sidecar -> 127.0.0.1:15000 gRPC inside shared netns)
+# Data: /mnt/flashstor/apps/spanner-omni-data, /mnt/flashstor/apps/spanner-omni-config
+# Managed by truenas/reconciler — edit here and merge (see truenas/README.md).
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "3"}
+
+services:
+  spanner-omni:
+    image: us-docker.pkg.dev/spanner-omni/images/spanner-omni:2026.r4-lts.1@sha256:22ece4b77a8de04b47d9506b9c09e675d909a184e1cf98a20cc41bf2259aef48
+    sysctls: {net.ipv4.tcp_congestion_control: bbr}
+    restart: unless-stopped
+    environment:
+      TZ: America/New_York
+    command:
+      - start-single-server
+    ports:
+      - {host_ip: 192.168.120.10, target: 15443, published: 15443, protocol: tcp}
+    volumes:
+      - /mnt/flashstor/apps/spanner-omni-data:/spanner
+    deploy:
+      resources:
+        limits: {cpus: "4", memory: 16G}
+    logging: *logging
+
+  mtls-proxy:
+    image: docker.io/alpine/socat:1.8.0.3@sha256:beb4a68d9e4fe6b0f21ea774a0fde6c31f580dde6368939ed70100c5385b015e
+    restart: unless-stopped
+    network_mode: service:spanner-omni
+    environment:
+      TZ: America/New_York
+    command:
+      - OPENSSL-LISTEN:15443,bind=0.0.0.0,reuseaddr,fork,nodelay,cert=/certs/server.crt,key=/certs/server.key,cafile=/certs/ca.crt,verify=1,openssl-min-proto-version=TLS1.3
+      - TCP:127.0.0.1:15000,nodelay
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    volumes:
+      - /mnt/flashstor/apps/spanner-omni-config:/certs:ro
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 128M}
+    logging: *logging
