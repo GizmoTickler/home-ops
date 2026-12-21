@@ -1,5 +1,5 @@
 # Spanner Omni — self-hosted single-server Google Spanner (Developer Edition, 4 vCPU / 16 GiB) for SpannerCG code graphs.
-# Listens: 192.168.120.10:15443 (mTLS via sidecar -> 127.0.0.1:15000 gRPC inside shared netns)
+# Listens: 192.168.123.154:443 (mTLS via sidecar -> 127.0.0.1:15000 gRPC inside shared netns)
 # Data: /mnt/flashstor/apps/spanner-omni-data, /mnt/flashstor/apps/spanner-omni-config
 # Managed by truenas/reconciler — edit here and merge (see truenas/README.md).
 x-logging: &logging
@@ -16,7 +16,7 @@ services:
     command:
       - start-single-server
     ports:
-      - {host_ip: 192.168.120.10, target: 15443, published: 15443, protocol: tcp}
+      - {host_ip: 192.168.123.154, target: 15443, published: 443, protocol: tcp}
     volumes:
       - /mnt/flashstor/apps/spanner-omni-data:/spanner
     deploy:
