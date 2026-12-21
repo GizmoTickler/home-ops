@@ -57,9 +57,11 @@ def collect_live():
         if "inet" in f:
             host_ips.add(f[f.index("inet") + 1].split("/")[0])
     listeners = set()
-    for ln in rt.sh(["ss", "-H", "-l", "-n", "-t", "-u"], timeout=30).stdout.splitlines():
+    for ln in rt.sh(["ss", "-H", "-l", "-n", "-t", "-u", "-e"], timeout=30).stdout.splitlines():
         f = ln.split()
         if len(f) >= 5 and f[0] in ("tcp", "udp"):
+            if "v6only:1" in f[6:]:  # IPV6_V6ONLY socket cannot conflict with IPv4 host binds
+                continue
             a = _parse_addr(f[4])
             if a:
                 listeners.add((a[0], a[1], f[0]))

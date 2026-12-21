@@ -116,7 +116,8 @@ def test_collect_live_parses_docker_ip_ss(monkeypatch):
         ("ip", "-4"): cp(0, "1: lo    inet 127.0.0.1/8 scope host lo\n4: br0    inet 192.168.120.10/22 brd x\n"),
         ("ss", "-H"): cp(0, "tcp LISTEN 0 4096 192.168.120.10:9100 0.0.0.0:*\n"
                             "tcp LISTEN 0 4096 *:22 *:*\nudp UNCONN 0 0 [::]:123 [::]:*\n"
-                            "tcp LISTEN 0 5 127.0.0.1%lo:631 0.0.0.0:*\n"),
+                            "tcp LISTEN 0 5 127.0.0.1%lo:631 0.0.0.0:*\n"
+                            "tcp LISTEN 0 511 [::]:443 [::]:* ino:1 v6only:1 <->\n"),
     }
     monkeypatch.setattr(rc, "sh", lambda cmd, **k: outs[tuple(cmd[:2])])
     lv = rc.collect_live()
