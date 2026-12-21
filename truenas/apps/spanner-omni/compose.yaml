@@ -1,5 +1,6 @@
 # Spanner Omni — self-hosted single-server Google Spanner (Developer Edition, 4 vCPU / 16 GiB) for SpannerCG code graphs.
 # Listens: 192.168.123.154:443 (mTLS via sidecar -> 127.0.0.1:15000 gRPC inside shared netns)
+#          spanner-omni:15026 on the shared `apps` network (Web Console via Envoy https://spanner.<domain>)
 # Data: /mnt/flashstor/apps/spanner-omni-data, /mnt/flashstor/apps/spanner-omni-config
 # Managed by truenas/reconciler — edit here and merge (see truenas/README.md).
 x-logging: &logging
@@ -15,6 +16,8 @@ services:
       TZ: America/New_York
     command:
       - start-single-server
+    networks:
+      - apps
     ports:
       - {host_ip: 192.168.123.154, target: 15443, published: 443, protocol: tcp}
     volumes:
@@ -22,6 +25,29 @@ services:
     deploy:
       resources:
         limits: {cpus: "4", memory: 16G}
+    logging: *logging
+
+  spanner-console:
+    image: us-docker.pkg.dev/spanner-omni/images/spanner-omni:2026.r4-lts.1@sha256:22ece4b77a8de04b47d9506b9c09e675d909a184e1cf98a20cc41bf2259aef48
+    restart: unless-stopped
+    network_mode: service:spanner-omni
+    depends_on:
+      - spanner-omni
+    environment:
+      TZ: America/New_York
+    entrypoint:
+      - /bin/tini
+      - --
+      - /google/spanner/bin/omni-jre/bin/java
+    command:
+      - -Xmx512m
+      - -jar
+      - /google/spanner/bin/spanner-console
+      - --deployment-endpoint=localhost:15000
+      - --base-port=15026
+    deploy:
+      resources:
+        limits: {cpus: "1", memory: 1024M}
     logging: *logging
 
   mtls-proxy:
@@ -43,3 +69,10 @@ services:
       resources:
         limits: {cpus: "0.5", memory: 128M}
     logging: *logging
+
+networks:
+  apps:
+    external: true
+
+x-portals:
+  - {name: Web Console, scheme: https, host: "spanner.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}", port: 443, path: /}
