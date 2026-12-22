@@ -706,7 +706,7 @@ groups:
     annotations:
       description: 'mgateway1 aggregated 5G downlink bandwidth dropped to {{ $value }} MHz (<100 MHz) for >15m — likely lost primary n41 carrier aggregation.'
       summary: mgateway1 5G CA bandwidth collapsed ({{ $value }} MHz)
-    expr: (cellcore_registered{job="mgateway1"} == 1) and (cellcore_ca_bandwidth_mhz{job="mgateway1"} < 100)
+    expr: (cellcore_ca_bandwidth_mhz{job="mgateway1"} < 100) and (cellcore_registered{job="mgateway1"} == 1)
     for: 15m
     keep_firing_for: 5m
     labels:
