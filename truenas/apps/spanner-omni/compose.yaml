@@ -1,4 +1,4 @@
-# Spanner Omni — self-hosted single-server Google Spanner (Developer Edition, 4 vCPU / 16 GiB) for SpannerCG code graphs.
+# Spanner Omni — self-hosted single-server Google Spanner (Developer Edition, 12 vCPU / 16 GiB) for SpannerCG code graphs.
 # Listens: 192.168.123.154:443 (mTLS via sidecar -> 127.0.0.1:15000 gRPC inside shared netns)
 #          spanner-omni:15026 on `apps` (Spanner Omni Console via Envoy https://spanner.<domain>)
 #          spanner-omni:7317  on `apps` (SpannerCG Dashboard via Envoy https://spannercg.<domain>)
@@ -26,7 +26,7 @@ services:
       - /mnt/flashstor/apps/spanner-omni-data:/spanner
     deploy:
       resources:
-        limits: {cpus: "4", memory: 16G}
+        limits: {cpus: "12", memory: 16G}
     logging: *logging
 
   spanner-console:

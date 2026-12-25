@@ -14,7 +14,7 @@ health:
   min_ready: 5
 ui:
   title: Spanner Omni
-  description: "Self-hosted Google Spanner single-server (4 vCPU / 16 GiB) for SpannerCG code graphs"
+  description: "Self-hosted Google Spanner single-server (12 vCPU / 16 GiB) for SpannerCG code graphs"
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/google-cloud.png
   home: https://github.com/cloudspannerecosystem/spannercg
   service: spanner-omni
