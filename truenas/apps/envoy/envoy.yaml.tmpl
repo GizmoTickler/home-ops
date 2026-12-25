@@ -1909,7 +1909,7 @@ static_resources:
       unhealthy_threshold: 3
       healthy_threshold: 1
       http_health_check:
-        path: /
+        path: /healthz
     load_assignment:
       cluster_name: spannercg
       endpoints:

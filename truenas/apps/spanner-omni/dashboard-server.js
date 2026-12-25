@@ -23,15 +23,38 @@ async function main() {
   }
   const host = process.env.DASHBOARD_HOST || '0.0.0.0';
   const port = Number(process.env.DASHBOARD_PORT || '7317');
-  const collect = () =>
-    collectPortalData({
+  const searchStores = new Map();
+  const storeStamps = new Map();
+  const hintCache = new Map();
+
+  const evictDb = (db) => {
+    const old = searchStores.get(db);
+    if (old) {
+      searchStores.delete(db);
+      old.close().catch(() => {});
+    }
+    hintCache.delete(db);
+  };
+
+  const collect = async () => {
+    const data = await collectPortalData({
       registry: registryConfig,
       project: registryConfig.gcpProjectId ?? null,
       nowMs: Date.now(),
     });
+    for (const r of data.repos || []) {
+      const db = r.identity?.graphDatabase;
+      if (!db) continue;
+      const stamp = `${r.freshness?.headShaFull ?? ''}:${r.freshness?.indexedAtMs ?? ''}`;
+      const prev = storeStamps.get(db);
+      if (prev !== undefined && prev !== stamp) {
+        evictDb(db);
+      }
+      storeStamps.set(db, stamp);
+    }
+    return data;
+  };
 
-  const searchStores = new Map();
-  const hintCache = new Map();
   const storeFor = (db) => {
     let st = searchStores.get(db);
     if (!st) {
@@ -47,6 +70,7 @@ async function main() {
   const handle = await startDashboard({
     host,
     port,
+    cacheMs: 30000,
     collect,
     search: (db, symbol, offset) => searchSymbol(storeFor(db), symbol, { offset }),
     suggest: (db, prefix) => suggestSymbols(storeFor(db), prefix),
@@ -61,6 +85,21 @@ async function main() {
       }
       return p;
     },
+  });
+
+  // Zero-overhead health endpoint for Envoy probes so 30s health checks never
+  // call collectPortalData() or open Spanner clients.
+  const origListeners = handle.server.listeners('request');
+  handle.server.removeAllListeners('request');
+  handle.server.on('request', (req, res) => {
+    if ((req.url || '').split('?')[0] === '/healthz') {
+      res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
+      res.end('ok\n');
+      return;
+    }
+    for (const fn of origListeners) {
+      fn.call(handle.server, req, res);
+    }
   });
   console.log(`SpannerCG dashboard listening on ${host}:${port} (${handle.url})`);
 
