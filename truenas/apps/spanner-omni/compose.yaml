@@ -10,7 +10,7 @@ x-logging: &logging
 
 services:
   spanner-omni:
-    image: us-docker.pkg.dev/spanner-omni/images/spanner-omni:2026.r4-lts.1@sha256:22ece4b77a8de04b47d9506b9c09e675d909a184e1cf98a20cc41bf2259aef48
+    image: us-docker.pkg.dev/spanner-omni/images/spanner-omni:2026.r6.3@sha256:18672908b28dda72e3361e69d66df5fbbd98e556713993a81cddf879818b19f1
     sysctls: {net.ipv4.tcp_congestion_control: bbr}
     restart: unless-stopped
     stop_grace_period: 60s
@@ -30,7 +30,7 @@ services:
     logging: *logging
 
   spanner-console:
-    image: us-docker.pkg.dev/spanner-omni/images/spanner-omni:2026.r4-lts.1@sha256:22ece4b77a8de04b47d9506b9c09e675d909a184e1cf98a20cc41bf2259aef48
+    image: us-docker.pkg.dev/spanner-omni/images/spanner-omni:2026.r6.3@sha256:18672908b28dda72e3361e69d66df5fbbd98e556713993a81cddf879818b19f1
     restart: unless-stopped
     network_mode: service:spanner-omni
     depends_on:
@@ -69,6 +69,7 @@ services:
       DASHBOARD_PORT: "7317"
     command:
       - node
+      - --disable-warning=MetadataLookupWarning
       - /app/server.js
     cap_drop: [ALL]
     security_opt:
