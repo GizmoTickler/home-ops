@@ -15,15 +15,13 @@ services:
     environment:
       TZ: "America/New_York"
       APP_URL: "https://id.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}"
-      DB_PROVIDER: "sqlite"
-      DB_CONNECTION_STRING: "/data/pocket-id.db"
+      DB_CONNECTION_STRING: "/data"
       ENCRYPTION_KEY: "{{ op://Infrastructure/pocket-id/ENCRYPTION_KEY }}"
       HOST: "0.0.0.0"
       PORT: "1411"
-      KEYS_PATH: "/data/keys"
+      CACHE_PATH: "/data/cache"
       UPLOAD_PATH: "/data/uploads"
       TRUST_PROXY: "true"
-      EMAILS_VERIFIED: "true"
       LOG_LEVEL: "info"
     networks: [apps]
     volumes:
@@ -35,7 +33,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     deploy:
       resources:
-        limits: {cpus: "1", memory: 512M}
+        limits: {cpus: "1", memory: 1024M}
     logging: *logging
 
 networks:
