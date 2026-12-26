@@ -15,7 +15,7 @@ require (
 	github.com/luthermonson/go-proxmox v0.8.2
 	github.com/mattn/go-isatty v0.0.24
 	github.com/spf13/cobra v1.10.2
-	github.com/spf13/pflag v1.0.10
+	github.com/spf13/pflag v1.1.0
 	github.com/stretchr/testify v1.12.1
 	github.com/truenas/api_client_golang v0.0.0-20260827000124-508624041bb3
 	github.com/vmware/govmomi v0.56.2
