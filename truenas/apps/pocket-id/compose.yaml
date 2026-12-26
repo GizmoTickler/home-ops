@@ -8,22 +8,20 @@ x-logging: &logging
 
 services:
   pocket-id:
-    image: ghcr.io/pocket-id/pocket-id:v2.19.3@sha256:189e03bb73bb86d7108fe81cbe2237c408cff2176b14cd7a39cc12a2ee8b2762
+    image: ghcr.io/pocket-id/pocket-id:v3.4.0@sha256:a8ea109244b62dec1384f70715ba6a9b1a3a155f86c6bcf8792a08915f85611d
     sysctls: {net.ipv4.tcp_congestion_control: bbr}   # per-netns; never inherit a changed host default
     restart: unless-stopped
     user: "1000:1000"
     environment:
       TZ: "America/New_York"
       APP_URL: "https://id.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}"
-      DB_PROVIDER: "sqlite"
-      DB_CONNECTION_STRING: "/data/pocket-id.db"
+      DB_CONNECTION_STRING: "/data"
       ENCRYPTION_KEY: "{{ op://Infrastructure/pocket-id/ENCRYPTION_KEY }}"
       HOST: "0.0.0.0"
       PORT: "1411"
-      KEYS_PATH: "/data/keys"
+      CACHE_PATH: "/data/cache"
       UPLOAD_PATH: "/data/uploads"
       TRUST_PROXY: "true"
-      EMAILS_VERIFIED: "true"
       LOG_LEVEL: "info"
     networks: [apps]
     volumes:
@@ -35,7 +33,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     deploy:
       resources:
-        limits: {cpus: "1", memory: 512M}
+        limits: {cpus: "1", memory: 1024M}
     logging: *logging
 
 networks:
