@@ -143,7 +143,11 @@ func (c *Client) GetStorage(storageName string) (*proxmox.Storage, error) {
 		return nil, fmt.Errorf("not connected to a node")
 	}
 	return common.RetryValue(common.DefaultAPIRetry(), func() (*proxmox.Storage, error) {
-		return c.node.Storage(c.ctx, storageName)
+		storage := c.node.StorageRef(storageName)
+		if err := storage.Ping(c.ctx); err != nil {
+			return nil, err
+		}
+		return storage, nil
 	})
 }
 
