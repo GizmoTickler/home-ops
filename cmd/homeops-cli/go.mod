@@ -8,7 +8,7 @@ require (
 	charm.land/fang/v2 v2.0.1
 	charm.land/huh/v2 v2.0.3
 	charm.land/lipgloss/v2 v2.1.1
-	dario.cat/mergo v1.0.2
+	dario.cat/mergo v1.1.0
 	github.com/coreos/butane v0.29.0
 	github.com/diskfs/go-diskfs v1.9.6
 	github.com/fatih/color v1.19.0
