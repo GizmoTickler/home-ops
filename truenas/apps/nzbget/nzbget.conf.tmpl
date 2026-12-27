@@ -8,7 +8,7 @@
 # Paths
 MainDir=/downloads
 TempDir=/tmp/nzbget
-InterDir=/incomplete
+InterDir=/media/usenet/.incomplete
 DestDir=/media/usenet
 QueueDir=/config/queue
 NzbDir=/config/nzb
@@ -66,7 +66,7 @@ HealthCheck=park
 
 # Unpack
 Unpack=yes
-UnpackPauseQueue=yes
+UnpackPauseQueue=no
 UnpackCleanupDisk=yes
 
 # Logging (minimal for performance)
@@ -113,7 +113,7 @@ Server3.Encryption=yes
 Server3.Connections=50
 Server3.Username={{ op://Infrastructure/nzbget/SERVER3_USER }}
 Server3.Password={{ op://Infrastructure/nzbget/SERVER3_PASS }}
-Server3.Level=0
+Server3.Level=1
 Server3.Group=2
 Server3.Cipher=TLS_AES_128_GCM_SHA256
 
@@ -126,7 +126,7 @@ Server4.Encryption=yes
 Server4.Connections=10
 Server4.Username={{ op://Infrastructure/nzbget/SERVER4_USER }}
 Server4.Password={{ op://Infrastructure/nzbget/SERVER4_PASS }}
-Server4.Level=1
+Server4.Level=2
 Server4.Group=0
 Server4.Cipher=TLS_AES_128_GCM_SHA256
 
