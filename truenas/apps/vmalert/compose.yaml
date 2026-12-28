@@ -1,5 +1,5 @@
 # vmalert — evaluates the alert/recording rules against nas01 VictoriaMetrics.
-# Listens: vmalert:8880 on the `monitoring` network (no hostname of its own).
+# Listens: vmalert:8880 on the `monitoring` network and 127.0.0.1:8880 on host loopback (for host alert polling).
 # Rules:   rules.yaml (rendered by the reconciler). Results (ALERTS, recordings) are written back to VictoriaMetrics.
 # Notify:  -notifier.blackhole until the phase-4 cut-over (the k8s stack still pages); then
 #          -notifier.url=http://alertmanager:9093.
@@ -25,6 +25,8 @@ services:
       - -external.url=https://metrics.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
       - -httpListenAddr=:8880
     networks: [monitoring]
+    ports:
+      - {host_ip: 127.0.0.1, target: 8880, published: 8880, protocol: tcp}
     volumes:
       - /mnt/flashstor/apps/vmalert-config:/etc/vmalert:ro
     read_only: true

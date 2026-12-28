@@ -1,7 +1,7 @@
 # vmalert rules (truenas/apps/vmalert). Rendered by the reconciler.
 # Ported from the k8s VMRules that still apply without the cluster: WAN/Route10 cellular, DNS/DHCP, external hosts
-# (node-exporter on nas01/PVE VMs/admin VMs), ZFS/SMART, nas01 storage path, truenas apps GitOps, blackbox, gatus,
-# Envoy backends, cAdvisor containers, and the VictoriaMetrics/vmalert/Alertmanager self-monitoring. Dropped:
+# (node-exporter on nas01/PVE VMs/admin VMs), ZFS/SMART, nas01 storage path, HyperCore apps GitOps, blackbox, gatus,
+# Envoy backends, and the VictoriaMetrics/vmalert/Alertmanager self-monitoring. Dropped: cadvisor (retired on HyperCore),
 # kube*/etcd/k8s.rules, flux, cert-manager, cnpg, kopiur, scale-csi, external-dns, keda, VictoriaLogs and all
 # log-based rules, trustsec-sgacl-exporter (k8s pod), and snmp-vyos/network-ssh-probes (VyOS retired).
 groups:
@@ -37,7 +37,7 @@ groups:
     annotations:
       description: 'The certificate presented by {{ $labels.instance }} expires in {{ $value | humanize }} days.
 
-        The lego sidecar in the envoy app renews at 30 days left; check its logs (ix-envoy-lego-1).'
+        The lego sidecar in the envoy app renews at 30 days left; check its logs (hyperctl container logs).'
       summary: TLS certificate on {{ $labels.instance }} expires in {{ $value | humanize }} days
     expr: (probe_ssl_earliest_cert_expiry - time()) / 86400 < 14
     for: 1h
@@ -86,7 +86,7 @@ groups:
       description: 'Envoy''s active health check of the {{ $labels.envoy_cluster_name }} backend has failed for 5 minutes
         (or the container name no longer resolves on the apps network). The app is unreachable even after login.
 
-        Check the {{ $labels.envoy_cluster_name }} app on nas01 (TrueNAS Apps / docker logs).'
+        Check the {{ $labels.envoy_cluster_name }} app on nas01 (HyperCore UI / hyperctl container logs).'
       summary: nas01 app backend {{ $labels.envoy_cluster_name }} is unhealthy
     expr: (envoy_cluster_membership_healthy{job="envoy"} < 1) and on(envoy_cluster_name) envoy_cluster_health_check_attempt{job="envoy"}
     for: 5m
@@ -186,8 +186,8 @@ groups:
 
         the POSTINIT script (id 8) / cron job (id 22).'
       runbook_url: https://docs.victoriametrics.com/
-      summary: nas01 br0 MTU is {{ $value }}, expected 9000
-    expr: node_network_mtu_bytes{instance=~"nas01.*", device="br0"} != 9000
+      summary: hc1 br0 MTU is {{ $value }}, expected 9000
+    expr: node_network_mtu_bytes{instance=~"(nas01|hc1).*", device="br0"} != 9000
     for: 10m
     keep_firing_for: 5m
     labels:
@@ -203,8 +203,8 @@ groups:
 
         ports ens786f0/f1 (VLANs 1201/1202) were retired 2026-11-14.'
       runbook_url: https://docs.victoriametrics.com/
-      summary: nas01 {{ $labels.device }} MTU is {{ $value }}, expected 9000
-    expr: node_network_mtu_bytes{instance=~"nas01.*", device=~"bond0|eno1|eno2|ens787f0|ens787f1"} != 9000
+      summary: hc1 {{ $labels.device }} MTU is {{ $value }}, expected 9000
+    expr: node_network_mtu_bytes{instance=~"(nas01|hc1).*", device=~"bond0|eno1|eno2|ens787f0|ens787f1"} != 9000
     for: 10m
     keep_firing_for: 5m
     labels:
@@ -1313,7 +1313,7 @@ groups:
         '
       runbook_url: https://runbooks.prometheus-operator.dev/runbooks/node/nodememoryhighutilization
       summary: Host is running out of memory.
-    expr: (100 - ((node_memory_MemAvailable_bytes{job="node-exporter",instance!~"nas01\\..*"} / node_memory_MemTotal_bytes{job="node-exporter",instance!~"nas01\\..*"}) * 100)) > 90
+    expr: (100 - ((node_memory_MemAvailable_bytes{job="node-exporter",instance!~"(nas01|hc1)\\..*"} / node_memory_MemTotal_bytes{job="node-exporter",instance!~"(nas01|hc1)\\..*"}) * 100)) > 90
     for: 15m
     labels:
       severity: warning
@@ -1822,93 +1822,61 @@ groups:
     for: 15m
     labels:
       severity: critical
-- name: truenas-apps-gitops.rules
+- name: hypercore-gitops.rules
   rules:
-  - alert: TrueNASAppsReconcilerStale
+  - alert: HyperCoreGitOpsReconcilerStale
     annotations:
-      description: Cron job "apps-gitops reconcile" on nas01 is not running (or node-exporter's textfile collector is broken). Merged changes under truenas/apps/ are not being deployed. Check /mnt/flashstor/secure-scripts/apps-gitops/state/reconcile.log
-        on nas01.
-      summary: nas01 app reconciler has not run for {{ $value | humanizeDuration }}
-    expr: time() - max(truenas_apps_gitops_last_run_timestamp_seconds) > 1800
+      description: HyperCore GitOps reconciler on nas01 has not recorded a reconcile within 30 minutes. Merged changes under truenas/apps/ may not be applied. Check /api/v1/apps/gitops/status on nas01.
+      summary: nas01 HyperCore GitOps reconciler has not run for {{ $value | humanizeDuration }}
+    expr: time() - max(hypercore_gitops_last_reconcile_timestamp_secs) > 1800
     for: 10m
     labels:
       severity: warning
-  - alert: TrueNASAppsReconcilerMissing
+  - alert: HyperCoreGitOpsReconcilerMissing
     annotations:
-      summary: nas01 app reconciler metrics are missing
-    expr: absent(truenas_apps_gitops_last_run_timestamp_seconds)
+      summary: nas01 HyperCore GitOps reconciler metrics are missing
+    expr: absent(hypercore_gitops_last_reconcile_timestamp_secs) and on() (up{job="hypercore"} == 1)
     for: 30m
     labels:
       severity: warning
-  - alert: TrueNASAppNotConverged
+  - alert: HyperCoreGitOpsReconcileFailures
     annotations:
-      description: The reconciler has not converged {{ $labels.app }} for more than 20 minutes (preflight refused the deploy, the deploy failed and was rolled back, a critical app failed earlier in the run, a secret reference could not be resolved, or the app is a catalog app). See reconcile.log on nas01.
-      summary: nas01 app {{ $labels.app }} does not match git
-    expr: truenas_apps_gitops_app_ok == 0
-    for: 20m
-    labels:
-      severity: warning
-  - alert: TrueNASAppRollbackFailed
-    annotations:
-      description: A deploy of {{ $labels.app }} failed and re-applying the previous compose did not bring it back RUNNING and healthy. The app is probably down (Envoy = every app). Fix by hand; see reconcile.log on nas01. Clears once the app converges.
-      summary: nas01 app {{ $labels.app }} is down after a failed rollback
-    expr: truenas_apps_gitops_app_rollback_failed == 1
-    labels:
-      severity: critical
-  - alert: TrueNASAppsReconcilerFailing
-    annotations:
-      description: '{{ $value }} reconciler runs in a row ended with at least one app not converged. See reconcile.log on nas01.'
-      summary: nas01 app reconciler is failing repeatedly
-    expr: truenas_apps_gitops_consecutive_failed_runs >= 3
+      description: HyperCore GitOps reconciler recorded {{ $value | humanize }} failed reconciliation pass(es) in the last 15 minutes. Check /api/v1/apps/gitops/status on nas01.
+      summary: nas01 HyperCore GitOps reconciler reported failures
+    expr: increase(hypercore_gitops_reconcile_failures_total[15m]) > 0
     for: 5m
     labels:
       severity: warning
-  - alert: TrueNASAppsCIGateUnavailable
+  - alert: HyperCoreGitOpsRollbackTriggered
     annotations:
-      description: The reconciler cannot query the GitHub check-runs API (outage or rate limit). It fails closed and keeps reconciling the last good commit; new merges under truenas/ are not deployed. Emergency bypass on nas01 (config.json ci_gate.enabled=false or --no-ci-gate).
-      summary: nas01 reconciler CI gate cannot reach GitHub
-    expr: truenas_apps_gitops_ci_gate_api_ok == 0
-    for: 30m
-    labels:
-      severity: warning
-  - alert: TrueNASAppsCIGateHeld
-    annotations:
-      description: The newest truenas/ change on main has not passed the "Lint nas01 apps" check (failed, still pending, or never ran), so nas01 stays on the last good commit (truenas_apps_gitops_commit_info shows deployed vs head). Fix CI or revert the change.
-      summary: nas01 deploys are held by the CI gate
-    expr: truenas_apps_gitops_ci_gate_held == 1
-    for: 1h
-    labels:
-      severity: warning
-  - alert: TrueNASAppDrift
-    annotations:
-      description: The live compose, a templated file or an ini pin of {{ $labels.app }} was changed outside git (TrueNAS UI or by hand) since the reconciler last deployed it; it was re-applied from git. Make the change in git instead.
-      summary: nas01 app {{ $labels.app }} was edited outside git
-    expr: max_over_time(truenas_apps_gitops_app_drift[1h]) == 1
-    labels:
-      severity: info
-  - alert: TrueNASAppsUnmanaged
-    annotations:
-      summary: '{{ $value }} app(s) on nas01 are not in git (truenas/apps/)'
-    expr: truenas_apps_gitops_unmanaged_apps > 0
-    for: 1h
-    labels:
-      severity: info
-  - alert: TrueNASAppsConnectUnavailable
-    annotations:
-      description: 1Password Connect API was unreachable or unhealthy during nas01 app reconciliation, aborting secret resolution.
-      summary: nas01 reconciler cannot reach 1Password Connect
-    expr: truenas_apps_gitops_connect_ok == 0
-    for: 10m
+      description: HyperCore GitOps reconciler triggered {{ $value | humanize }} automatic stack rollback(s) in the last 15 minutes. Check /api/v1/apps/gitops/status on nas01.
+      summary: nas01 HyperCore GitOps triggered an automatic rollback
+    expr: increase(hypercore_gitops_rollback_total[15m]) > 0
     labels:
       severity: critical
-  - alert: TrueNASAppsReconcilerFallbackActive
+  - alert: HyperCoreGitOpsCIGateHeld
     annotations:
-      description: The checked-out reconciler crashed without writing its completion nonce; launcher.py executed the pinned last-good N-1 snapshot. Fix truenas/reconciler/ in git and check reconcile.log on nas01.
-      summary: nas01 reconciler running on N-1 fallback snapshot
-    expr: truenas_apps_gitops_launcher_fallback_active == 1
+      description: The newest truenas/ change on main has not passed the "Lint nas01 apps" check, so HyperCore GitOps held on the last known-good commit. Fix CI or revert the change.
+      summary: nas01 HyperCore GitOps deploys are held by the CI gate
+    expr: increase(hypercore_gitops_ci_gate_holds_total[1h]) > 0
+    for: 1h
+    labels:
+      severity: warning
+  - alert: HyperCoreGitOpsWebhookRejected
+    annotations:
+      description: HyperCore GitOps rejected {{ $value | humanize }} webhook delivery(s) in the last 15 minutes. Verify GitHub webhook secret configuration.
+      summary: nas01 HyperCore GitOps rejected GitHub webhook(s)
+    expr: increase(hypercore_gitops_webhook_rejected_total[15m]) > 0
     for: 5m
     labels:
       severity: warning
+  - alert: HyperCoreGitOpsUnmanagedStacks
+    annotations:
+      summary: '{{ $value }} unmanaged stack(s) on nas01 are not in git (truenas/apps/)'
+    expr: hypercore_gitops_unmanaged_stacks > 0
+    for: 1h
+    labels:
+      severity: info
 - name: zfs
   rules:
   - alert: ZfsUnexpectedPoolState
@@ -2113,35 +2081,6 @@ groups:
     keep_firing_for: 5m
     labels:
       severity: critical
-- name: nas01-containers.rules
-  rules:
-  - alert: ContainerOOMKilled
-    annotations:
-      description: Container {{ $labels.name }} on {{ $labels.instance }} experienced {{ $value }} OOM kill event(s) in the last 5m.
-      summary: Container OOM event detected
-    expr: increase(container_oom_events_total{job="cadvisor",name!=""}[5m]) > 0
-    for: 0m
-    keep_firing_for: 10m
-    labels:
-      severity: warning
-  - alert: ContainerHighMemory
-    annotations:
-      description: Container {{ $labels.name }} working set is at {{ $value | humanizePercentage }} of its memory limit.
-      summary: Container memory usage above 90%
-    expr: (container_memory_working_set_bytes{job="cadvisor",name!=""} / (container_spec_memory_limit_bytes{job="cadvisor",name!=""} > 0)) > 0.90
-    for: 10m
-    keep_firing_for: 5m
-    labels:
-      severity: warning
-  - alert: ContainerCPUThrottled
-    annotations:
-      description: Container {{ $labels.name }} is CPU-throttled on {{ $value | humanizePercentage }} of CFS periods while using >50% of its CPU quota.
-      summary: Container CPU throttling above 25%
-    expr: ((rate(container_cpu_cfs_throttled_periods_total{job="cadvisor",name!=""}[5m]) / (rate(container_cpu_cfs_periods_total{job="cadvisor",name!=""}[5m]) > 0)) > 0.25) and ((rate(container_cpu_usage_seconds_total{job="cadvisor",name!=""}[5m]) / ((container_spec_cpu_quota{job="cadvisor",name!=""} / (container_spec_cpu_period{job="cadvisor",name!=""} > 0)) > 0)) > 0.50)
-    for: 10m
-    keep_firing_for: 5m
-    labels:
-      severity: warning
 - name: unifi-wifi.rules
   rules:
   - alert: UniFiExporterDown

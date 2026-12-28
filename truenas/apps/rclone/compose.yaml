@@ -1,0 +1,32 @@
+# rclone — daily 00:00 Google Drive push of /mnt/flashstor/seaweedfs (replaces TrueNAS CloudSync #3).
+# Listens: 127.0.0.1:5572 inside netns (rclone rcd health endpoint).
+# Data:    /mnt/flashstor/seaweedfs (:ro, excluding /config/**) -> gdrive:/seaweedfs-nas01.
+# Managed by truenas/reconciler — edit here and merge (see truenas/README.md).
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "3"}
+
+services:
+  rclone:
+    image: docker.io/rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
+    sysctls: {net.ipv4.tcp_congestion_control: bbr}   # per-netns; never inherit a changed host default
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["/bin/sh", "/config/sync.sh"]
+    environment:
+      TZ: America/New_York
+      HOME: /tmp
+      RCLONE_DEST: "gdrive:/seaweedfs-nas01"
+      RCLONE_TRANSFERS: "4"
+    volumes:
+      - /mnt/flashstor/seaweedfs:/data:ro
+      - /mnt/flashstor/apps/rclone-config:/config:ro
+    tmpfs:
+      - /tmp:size=64m,uid=1000,gid=1000
+    deploy:
+      resources:
+        limits: {cpus: "2", memory: 512M}
+    logging: *logging
