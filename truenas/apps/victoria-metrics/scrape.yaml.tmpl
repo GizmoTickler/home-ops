@@ -25,6 +25,7 @@ scrape_configs:
     - unifi.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
     - alta-control.management.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
     - aap-0.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
+    - dev0.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
     - jellyfin.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
     - s3.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
     - edge0.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
@@ -311,7 +312,7 @@ scrape_configs:
   - targets:
     - aap-0.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}:9100
     - unifi-0.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}:9100
-    - netflow.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}:9100
+    - dev0.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}:9100
     labels:
       job: node-exporter
   honor_labels: false
@@ -319,34 +320,6 @@ scrape_configs:
   relabel_configs:
   - target_label: job
     replacement: node-exporter
-- job_name: staticScrape/observability/snmp-cisco/0
-  static_configs:
-  - targets:
-    - 10.255.255.253
-    labels:
-      job: snmp
-  honor_labels: false
-  scrape_interval: 60s
-  scrape_timeout: 30s
-  metrics_path: /snmp
-  params:
-    auth:
-    - ntopng_v3
-    module:
-    - if_mib
-    - cisco_health
-    - bgp
-  relabel_configs:
-  - target_label: job
-    replacement: snmp-cisco
-  - source_labels:
-    - __address__
-    target_label: __param_target
-  - source_labels:
-    - __param_target
-    target_label: instance
-  - target_label: __address__
-    replacement: netflow.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}:9116
 - job_name: vmsingle-stack
   static_configs:
   - targets:
