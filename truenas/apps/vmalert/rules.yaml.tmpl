@@ -11,14 +11,14 @@ groups:
   # better-worded rule are excluded here so one failure pages once: the DNS jobs (DNSServerDown/DNSAllServersDown/
   # DNSTcpProbeFailed/EncryptedDNSProbeFailed), the NTP job (ZoneCoreNtpProbeFailed), dns0/dns1 device probes,
   # the internet RTT job (InternetUnreachable), the Route10 device probe (BackupGatewayDown), and
-  # aap-0/omarchy0/omarchy1 device probes (ExternalHostDown).
+  # aap-0 device probe (ExternalHostDown).
   - alert: BlackboxProbeFailed
     annotations:
       description: 'blackbox-exporter on nas01 gets no answer from {{ $labels.instance }} (job {{ $labels.job }}) for 15 minutes.
 
         A timeout to a device that is otherwise up usually means SC01 TrustSec does not permit the probe from nas01 (SGT 25).'
       summary: Probe {{ $labels.job }} -> {{ $labels.instance }} is failing
-    expr: probe_success{job!~"probe/observability/(dns.*|ntp|internet)", instance!~"dns[01][.].*|10[.]255[.]255[.]50|aap-0[.].*|omarchy[01][.].*"} == 0
+    expr: probe_success{job!~"probe/observability/(dns.*|ntp|internet)", instance!~"dns[01][.].*|10[.]255[.]255[.]50|aap-0[.].*"} == 0
     for: 15m
     labels:
       severity: critical

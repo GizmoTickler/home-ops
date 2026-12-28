@@ -25,8 +25,6 @@ scrape_configs:
     - unifi.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
     - alta-control.management.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
     - aap-0.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
-    - omarchy0.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
-    - omarchy1.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
     - jellyfin.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
     - s3.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
     - edge0.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
@@ -313,8 +311,6 @@ scrape_configs:
   - targets:
     - aap-0.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}:9100
     - unifi-0.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}:9100
-    - omarchy0.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}:9100
-    - omarchy1.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}:9100
     - netflow.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}:9100
     labels:
       job: node-exporter
