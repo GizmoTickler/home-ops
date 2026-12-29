@@ -545,10 +545,10 @@ groups:
       severity: warning
   - alert: ZoneCoreOtaReverted
     annotations:
-      description: 'ZoneCore {{ $labels.node }} A/B OTA boot watchdog reverted an unblessed trial slot ({{ printf "%.0f" $value }} revert(s) in the last 15m).
+      description: 'ZoneCore {{ $labels.node }} A/B OTA boot watchdog reverted an unblessed trial slot ({{ printf "%.0f" $value }} revert(s) in the last 30m).
         Inspect /boot/efi/zonecore/last-revert and zonecored logs.'
       summary: ZoneCore A/B OTA slot reverted on {{ $labels.node }}
-    expr: increase(zonecore_ota_reverts_total{job="zonecore"}[15m]) > 0
+    expr: increase_prometheus(zonecore_ota_reverts_total{job="zonecore"}[30m]) > 0
     for: 0m
     keep_firing_for: 10m
     labels:
