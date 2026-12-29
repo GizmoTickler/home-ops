@@ -971,8 +971,8 @@ groups:
     annotations:
       description: "Disk {{ $labels.device }} on {{ $labels.instance }} has gained\n{{ $value }} new UDMA_CRC_Error_Count events in the last 6h.\nThese are SATA/SAS link-layer CRC failures: the transfer\
         \ is\nretried so data is not corrupted, but they indicate a marginal\nphysical connection -- cable, backplane slot, or connector.\nInvestigate the cable/slot rather than the drive; the NAND is\n\
-        almost certainly fine. Check whether the link has downshifted:\n  smartctl -i /dev/<dev> | grep \"SATA Version\"\nMegaRAID devices are labelled bus_0_sat+megaraid_<DID>; map DID\nto a bay with:\n\
-        \  storcli /c0 /eall /sall show"
+        almost certainly fine. Check whether the link has downshifted:\n  smartctl -i /dev/<dev> | grep \"SATA Version\"\nMap a block device to a backplane bay with:\n\
+        \  lsblk -dn -o NAME,MODEL,SERIAL && storcli /c0 /eall /sall show"
       runbook_url: https://www.smartmontools.org/wiki/FAQ#ATACRCerrors
       summary: SATA link CRC errors increasing on {{ $labels.instance }} disk {{ $labels.device }}
     expr: "smartctl_device_attribute{job=\"smartctl-exporter\",attribute_name=\"UDMA_CRC_Error_Count\",attribute_value_type=\"raw\"}\n  - min_over_time(smartctl_device_attribute{job=\"smartctl-exporter\"\
@@ -1043,6 +1043,24 @@ groups:
       description: "Disk {{ $labels.device }} on {{ $labels.instance }} current temperature is {{ $value }}°C (>= 65°C). Immediate thermal attention required."
       summary: Critical disk temperature ({{ $value }}°C) on {{ $labels.instance }} disk {{ $labels.device }}
     expr: smartctl_device_temperature{job="smartctl-exporter",temperature_type="current"} >= 65
+    for: 5m
+    labels:
+      component: storage
+      severity: critical
+  - alert: MegaRAIDROCTemperatureHigh
+    annotations:
+      description: "MegaRAID 3108 ROC (/c{{ $labels.controller }} {{ $labels.model }}) on {{ $labels.instance }} is {{ $value }}°C (>= 75°C). The 3108 ROC is sensor-blind to BMC fan control; check chassis fan RPMs and riser airflow."
+      summary: High MegaRAID 3108 ROC temperature ({{ $value }}°C) on {{ $labels.instance }}
+    expr: megaraid_roc_temperature_celsius{job="node-exporter"} >= 75 and megaraid_roc_temperature_celsius{job="node-exporter"} < 80
+    for: 10m
+    labels:
+      component: storage
+      severity: warning
+  - alert: MegaRAIDROCTemperatureCritical
+    annotations:
+      description: "MegaRAID 3108 ROC (/c{{ $labels.controller }} {{ $labels.model }}) on {{ $labels.instance }} reached {{ $value }}°C (>= 80°C thermal gate). Raise chassis fan PWM immediately to prevent controller fault/offline."
+      summary: Critical MegaRAID 3108 ROC temperature ({{ $value }}°C) on {{ $labels.instance }}
+    expr: megaraid_roc_temperature_celsius{job="node-exporter"} >= 80
     for: 5m
     labels:
       component: storage

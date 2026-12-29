@@ -20,7 +20,10 @@ services:
     environment:
       TZ: America/New_York
     command:
-      - --smartctl.device-exclude=nvme0
+      # Exclude MegaRAID raw MFI passthrough duplicates (bus_0_megaraid_*): in JBOD mode every backplane drive is
+      # already exposed as /dev/sd[a-u] (respecting host block queue_depth guardrails). Scraping both concurrently
+      # fires raw MFI SCSI LOG SENSE (0x4D) / INQUIRY (0x12) alongside SATL commands and triggers MegaRAID PD resets.
+      - --smartctl.device-exclude=^(/dev/)?bus_0|^/dev/bus/
     ports:
       - {host_ip: 192.168.120.10, target: 9633, published: 9633, protocol: tcp}
     deploy:
