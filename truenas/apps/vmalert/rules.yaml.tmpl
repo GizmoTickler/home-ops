@@ -69,7 +69,7 @@ groups:
     annotations:
       description: 'The TLS certificate presented by Gatus check "{{ $labels.name }}" ({{ $labels.group }}) expires in {{ $value | humanize }} days.'
       summary: TLS certificate on {{ $labels.name }} expires in {{ $value | humanize }} days
-    expr: (gatus_results_certificate_expiration_seconds{job="gatus", name=~"TrueNAS.*|Proxmox.*|UniFi.*|1Password.*|Jellyfin|SeaweedFS.*"} > 0) / 86400 < 14
+    expr: (gatus_results_certificate_expiration_seconds{job="gatus", name=~"TrueNAS.*|Proxmox.*|UniFi.*|1Password.*|AAP.*|Jellyfin|SeaweedFS.*"} > 0) / 86400 < 14
     for: 1h
     labels:
       component: certificates
@@ -2363,4 +2363,47 @@ groups:
     keep_firing_for: 5m
     labels:
       component: wifi
+      severity: warning
+- interval: 60s
+  name: aap.rules
+  rules:
+  - alert: AAPControllerDown
+    annotations:
+      description: 'VictoriaMetrics cannot scrape AAP Controller /api/controller/v2/metrics/ on {{ $labels.instance }} for >5m. Check aap-0 services and SC01 TrustSec SGT 25 -> 17 (RBACL_MONITOR_HTTPS).'
+      summary: AAP Controller metrics scrape is down
+    expr: absent(up{job="aap-controller"}) or up{job="aap-controller"} == 0
+    for: 5m
+    keep_firing_for: 5m
+    labels:
+      component: automation
+      severity: critical
+  - alert: AAPJobFailuresDetected
+    annotations:
+      description: 'AAP Controller recorded {{ printf "%.0f" $value }} failed job(s) in the last 1h (external watchdog independent of AAP Pushover notifications).'
+      summary: AAP recorded {{ printf "%.0f" $value }} failed job(s) in the last 1h
+    expr: increase(awx_status_total{job="aap-controller",status="failed"}[1h]) > 0
+    for: 10m
+    keep_firing_for: 15m
+    labels:
+      component: automation
+      severity: warning
+  - alert: AAPLicenseCapacityExhausted
+    annotations:
+      description: 'AAP Controller reports {{ $value }} free managed-node license slots remaining. Soft-delete retired hosts in Host Metrics to stay compliant.'
+      summary: AAP managed-node license capacity exhausted
+    expr: awx_license_instance_free{job="aap-controller"} <= 0
+    for: 15m
+    keep_firing_for: 10m
+    labels:
+      component: automation
+      severity: warning
+  - alert: AAPLicenseExpiringSoon
+    annotations:
+      description: 'AAP Red Hat Developer Subscription expires in {{ $value | humanizeDuration }} (<30 days). Renew at developers.redhat.com and refresh the AAP manifest.'
+      summary: AAP subscription license expires in {{ $value | humanizeDuration }}
+    expr: awx_license_expiry{job="aap-controller"} < 2592000
+    for: 1h
+    keep_firing_for: 1h
+    labels:
+      component: automation
       severity: warning

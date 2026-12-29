@@ -405,3 +405,16 @@ scrape_configs:
   relabel_configs:
   - target_label: instance
     replacement: unifi0
+- job_name: aap-controller
+  scrape_interval: 60s
+  scrape_timeout: 15s
+  scheme: https
+  metrics_path: /api/controller/v2/metrics/
+  basic_auth:
+    username: admin
+    password_file: /etc/vm/aap.password
+  static_configs:
+  - targets:
+    - aap.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}:443
+    labels:
+      instance: aap-0

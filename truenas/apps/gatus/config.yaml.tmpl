@@ -180,3 +180,9 @@ endpoints:
     interval: 1m
     conditions:
       - "[STATUS] == 200"
+  - name: AAP Controller
+    group: Management
+    url: https://aap.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}/api/controller/v2/ping/
+    interval: 1m
+    conditions:
+      - "[STATUS] == 200"

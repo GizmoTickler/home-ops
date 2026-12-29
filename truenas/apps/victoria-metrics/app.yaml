@@ -6,6 +6,7 @@ files:
   - {template: mgateway1.token.tmpl, dest: /mnt/flashstor/apps/victoria-metrics-config/mgateway1.token, owner: "0:0", mode: "0600"}
   - {template: zonecore-0.token.tmpl, dest: /mnt/flashstor/apps/victoria-metrics-config/zonecore-0.token, owner: "0:0", mode: "0600"}
   - {template: zonecore-1.token.tmpl, dest: /mnt/flashstor/apps/victoria-metrics-config/zonecore-1.token, owner: "0:0", mode: "0600"}
+  - {template: aap.password.tmpl, dest: /mnt/flashstor/apps/victoria-metrics-config/aap.password, owner: "0:0", mode: "0600"}
 health:
   http: http://127.0.0.1:8428/health
   netns: victoria-metrics
