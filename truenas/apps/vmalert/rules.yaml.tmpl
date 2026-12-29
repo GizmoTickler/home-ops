@@ -969,14 +969,32 @@ groups:
   rules:
   - alert: DiskUDMACRCErrorsIncreasing
     annotations:
-      description: "Disk {{ $labels.device }} on {{ $labels.instance }} has gained\n{{ $value }} new UDMA_CRC_Error_Count events in the last 6h.\nThese are SATA/SAS link-layer CRC failures: the transfer\
+      description: "Disk {{ $labels.device }} ({{ $labels.model_name }} S/N {{ $labels.serial_number }}) on {{ $labels.instance }} has gained\n{{ $value }} new UDMA_CRC_Error_Count events in the last 6h.\nThese are SATA/SAS link-layer CRC failures: the transfer\
         \ is\nretried so data is not corrupted, but they indicate a marginal\nphysical connection -- cable, backplane slot, or connector.\nInvestigate the cable/slot rather than the drive; the NAND is\n\
         almost certainly fine. Check whether the link has downshifted:\n  smartctl -i /dev/<dev> | grep \"SATA Version\"\nMap a block device to a backplane bay with:\n\
         \  lsblk -dn -o NAME,MODEL,SERIAL && storcli /c0 /eall /sall show"
       runbook_url: https://www.smartmontools.org/wiki/FAQ#ATACRCerrors
-      summary: SATA link CRC errors increasing on {{ $labels.instance }} disk {{ $labels.device }}
-    expr: "smartctl_device_attribute{job=\"smartctl-exporter\",attribute_name=\"UDMA_CRC_Error_Count\",attribute_value_type=\"raw\"}\n  - min_over_time(smartctl_device_attribute{job=\"smartctl-exporter\"\
-      ,attribute_name=\"UDMA_CRC_Error_Count\",attribute_value_type=\"raw\"}[6h])\n  > 0"
+      summary: SATA link CRC errors increasing on {{ $labels.instance }} disk {{ $labels.device }} ({{ $labels.serial_number }})
+    expr: |
+      (
+        max by (instance, serial_number, attribute_name) (
+          smartctl_device_attribute{job="smartctl-exporter",attribute_name="UDMA_CRC_Error_Count",attribute_value_type="raw"}
+          * on (instance, device) group_left (serial_number)
+          smartctl_device{job="smartctl-exporter",serial_number!=""}
+        )
+        -
+        min_over_time(
+          (
+            max by (instance, serial_number, attribute_name) (
+              smartctl_device_attribute{job="smartctl-exporter",attribute_name="UDMA_CRC_Error_Count",attribute_value_type="raw"}
+              * on (instance, device) group_left (serial_number)
+              smartctl_device{job="smartctl-exporter",serial_number!=""}
+            )
+          )[6h:1m]
+        ) > 0
+      ) * on (instance, serial_number) group_left (device, model_name) (
+        max by (instance, serial_number, device, model_name) (smartctl_device{job="smartctl-exporter",serial_number!=""})
+      )
     for: 10m
     keep_firing_for: 30m
     labels:
@@ -1002,9 +1020,28 @@ groups:
       severity: critical
   - alert: DiskReallocatedSectorsIncreasing
     annotations:
-      description: "Disk {{ $labels.device }} on {{ $labels.instance }} has gained {{ $value }} new Reallocated_Sector_Ct sectors in the last 6h. Progressive sector reallocation indicates accelerating surface degradation."
-      summary: Reallocated sectors increasing on {{ $labels.instance }} disk {{ $labels.device }}
-    expr: "smartctl_device_attribute{job=\"smartctl-exporter\",attribute_name=\"Reallocated_Sector_Ct\",attribute_value_type=\"raw\"}\n  - min_over_time(smartctl_device_attribute{job=\"smartctl-exporter\",attribute_name=\"Reallocated_Sector_Ct\",attribute_value_type=\"raw\"}[6h])\n  > 0"
+      description: "Disk {{ $labels.device }} ({{ $labels.model_name }} S/N {{ $labels.serial_number }}) on {{ $labels.instance }} has gained {{ $value }} new Reallocated_Sector_Ct sectors in the last 6h. Progressive sector reallocation indicates accelerating surface degradation."
+      summary: Reallocated sectors increasing on {{ $labels.instance }} disk {{ $labels.device }} ({{ $labels.serial_number }})
+    expr: |
+      (
+        max by (instance, serial_number, attribute_name) (
+          smartctl_device_attribute{job="smartctl-exporter",attribute_name="Reallocated_Sector_Ct",attribute_value_type="raw"}
+          * on (instance, device) group_left (serial_number)
+          smartctl_device{job="smartctl-exporter",serial_number!=""}
+        )
+        -
+        min_over_time(
+          (
+            max by (instance, serial_number, attribute_name) (
+              smartctl_device_attribute{job="smartctl-exporter",attribute_name="Reallocated_Sector_Ct",attribute_value_type="raw"}
+              * on (instance, device) group_left (serial_number)
+              smartctl_device{job="smartctl-exporter",serial_number!=""}
+            )
+          )[6h:1m]
+        ) > 0
+      ) * on (instance, serial_number) group_left (device, model_name) (
+        max by (instance, serial_number, device, model_name) (smartctl_device{job="smartctl-exporter",serial_number!=""})
+      )
     for: 10m
     keep_firing_for: 30m
     labels:
@@ -1012,9 +1049,84 @@ groups:
       severity: warning
   - alert: DiskUncorrectedErrorsIncreasing
     annotations:
-      description: "Disk {{ $labels.device }} on {{ $labels.instance }} recorded {{ $value }} new uncorrected read/write errors or grown defects in the last 6h."
-      summary: Uncorrected disk errors increasing on {{ $labels.instance }} disk {{ $labels.device }}
-    expr: "(smartctl_read_total_uncorrected_errors{job=\"smartctl-exporter\"}\n  - min_over_time(smartctl_read_total_uncorrected_errors{job=\"smartctl-exporter\"}[6h]) > 0)\n  or (smartctl_write_total_uncorrected_errors{job=\"smartctl-exporter\"}\n  - min_over_time(smartctl_write_total_uncorrected_errors{job=\"smartctl-exporter\"}[6h]) > 0)\n  or (smartctl_device_attribute{job=\"smartctl-exporter\",attribute_name=~\"Reported_Uncorrect|Uncorrectable_Error_Cnt\",attribute_value_type=\"raw\"}\n  - min_over_time(smartctl_device_attribute{job=\"smartctl-exporter\",attribute_name=~\"Reported_Uncorrect|Uncorrectable_Error_Cnt\",attribute_value_type=\"raw\"}[6h]) > 0)\n  or (smartctl_scsi_grown_defect_list{job=\"smartctl-exporter\"}\n  - min_over_time(smartctl_scsi_grown_defect_list{job=\"smartctl-exporter\"}[6h]) > 0)"
+      description: "Disk {{ $labels.device }} ({{ $labels.model_name }} S/N {{ $labels.serial_number }}) on {{ $labels.instance }} recorded {{ $value }} new uncorrected read/write errors or grown defects in the last 6h."
+      summary: Uncorrected disk errors increasing on {{ $labels.instance }} disk {{ $labels.device }} ({{ $labels.serial_number }})
+    expr: |
+      (
+        (
+          max by (instance, serial_number) (
+            smartctl_read_total_uncorrected_errors{job="smartctl-exporter"}
+            * on (instance, device) group_left (serial_number)
+            smartctl_device{job="smartctl-exporter",serial_number!=""}
+          )
+          -
+          min_over_time(
+            (
+              max by (instance, serial_number) (
+                smartctl_read_total_uncorrected_errors{job="smartctl-exporter"}
+                * on (instance, device) group_left (serial_number)
+                smartctl_device{job="smartctl-exporter",serial_number!=""}
+              )
+            )[6h:1m]
+          ) > 0
+        )
+        or
+        (
+          max by (instance, serial_number) (
+            smartctl_write_total_uncorrected_errors{job="smartctl-exporter"}
+            * on (instance, device) group_left (serial_number)
+            smartctl_device{job="smartctl-exporter",serial_number!=""}
+          )
+          -
+          min_over_time(
+            (
+              max by (instance, serial_number) (
+                smartctl_write_total_uncorrected_errors{job="smartctl-exporter"}
+                * on (instance, device) group_left (serial_number)
+                smartctl_device{job="smartctl-exporter",serial_number!=""}
+              )
+            )[6h:1m]
+          ) > 0
+        )
+        or
+        (
+          max by (instance, serial_number, attribute_name) (
+            smartctl_device_attribute{job="smartctl-exporter",attribute_name=~"Reported_Uncorrect|Uncorrectable_Error_Cnt",attribute_value_type="raw"}
+            * on (instance, device) group_left (serial_number)
+            smartctl_device{job="smartctl-exporter",serial_number!=""}
+          )
+          -
+          min_over_time(
+            (
+              max by (instance, serial_number, attribute_name) (
+                smartctl_device_attribute{job="smartctl-exporter",attribute_name=~"Reported_Uncorrect|Uncorrectable_Error_Cnt",attribute_value_type="raw"}
+                * on (instance, device) group_left (serial_number)
+                smartctl_device{job="smartctl-exporter",serial_number!=""}
+              )
+            )[6h:1m]
+          ) > 0
+        )
+        or
+        (
+          max by (instance, serial_number) (
+            smartctl_scsi_grown_defect_list{job="smartctl-exporter"}
+            * on (instance, device) group_left (serial_number)
+            smartctl_device{job="smartctl-exporter",serial_number!=""}
+          )
+          -
+          min_over_time(
+            (
+              max by (instance, serial_number) (
+                smartctl_scsi_grown_defect_list{job="smartctl-exporter"}
+                * on (instance, device) group_left (serial_number)
+                smartctl_device{job="smartctl-exporter",serial_number!=""}
+              )
+            )[6h:1m]
+          ) > 0
+        )
+      ) * on (instance, serial_number) group_left (device, model_name) (
+        max by (instance, serial_number, device, model_name) (smartctl_device{job="smartctl-exporter",serial_number!=""})
+      )
     for: 10m
     keep_firing_for: 30m
     labels:
