@@ -1,0 +1,110 @@
+# network-watchdogs — Confined unprivileged network watchdogs (#25 UXG BBR, #26 mgateway1 smartplug, #27 UXG WAN sentinel).
+# Listens: mgateway1-hardhang:9145 on `monitoring` (/healthz + /metrics).
+# Outbound: `monitoring` NAT (host SGT 15 -> UXG 10.255.255.42:22) + Envoy `monitoring` (:443 -> home-assistant).
+# Data:    /mnt/flashstor/apps/network-watchdogs-{config,state} (UID/GID 1000:1000 under CLONE_NEWUSER).
+#          Seed id_ed25519 (0400), known_hosts (0444), and modules/<krel>/tcp_bbr.ko into network-watchdogs-config/.
+# Managed by truenas/reconciler — edit here and merge (see truenas/README.md).
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "3"}
+
+services:
+  uxg-bbr:
+    image: ghcr.io/home-operations/actions-runner:2.339.1@sha256:134b7ee276b3f4aa1dc2b5284355605110fea03d3517a21d9b14838b1e52a1dc
+    sysctls: {net.ipv4.tcp_congestion_control: bbr}   # per-netns; never inherit a changed host default
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [monitoring]
+    environment:
+      TZ: America/New_York
+      D: /config
+      H: "10.255.255.42"
+      U: varuntirumala
+      LOG: /state/uxg-bbr.log
+      PROM: /textfile/uxg_bbr.prom
+      LOCK: /run/watchdogs/uxg-bbr-reconcile.lock
+      MUX: /run/watchdogs/uxg-bbr-ssh.sock
+      INTERVAL_SECS: "300"
+    volumes:
+      - /mnt/flashstor/apps/network-watchdogs-config:/config:ro
+      - /mnt/flashstor/apps/network-watchdogs-state:/state
+      - /mnt/flashstor/apps/network-watchdogs-state/textfile:/textfile
+    tmpfs:
+      - /tmp:size=16m,uid=1000,gid=1000,mode=0700
+      - /run/watchdogs:size=8m,uid=1000,gid=1000,mode=0700
+    command: ["/bin/bash", "-euo", "pipefail", "-c", "while true; do /config/uxg-bbr-reconcile.sh || true; sleep \"$${INTERVAL_SECS}\"; done"]
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 128M}
+    logging: *logging
+
+  mgateway1-hardhang:
+    image: docker.io/library/python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
+    sysctls: {net.ipv4.tcp_congestion_control: bbr}   # per-netns; never inherit a changed host default
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [monitoring]
+    environment:
+      TZ: America/New_York
+      PYTHONDONTWRITEBYTECODE: "1"
+      VMALERT_URL: "http://vmalert:8880/api/v1/alerts"
+      HA_URL: "https://home-assistant.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}"
+      HA_TOKEN: "{{ op://Infrastructure/HomeAssistant-New/HASS_TOKEN }}"
+      HA_VERIFY_TLS: "false"
+      STATE_DIR: /state
+      TEXTFILE_PATH: /textfile/mgateway1_guardrail.prom
+      COOLDOWN_SECS: "21600"
+      INTERVAL_SECS: "300"
+      LISTEN_PORT: "9145"
+    volumes:
+      - /mnt/flashstor/apps/network-watchdogs-config:/config:ro
+      - /mnt/flashstor/apps/network-watchdogs-state:/state
+      - /mnt/flashstor/apps/network-watchdogs-state/textfile:/textfile
+    tmpfs:
+      - /tmp:size=8m,uid=1000,gid=1000,mode=0700
+    command: ["python3", "-B", "-u", "/config/mgateway1-guardrail.py"]
+    deploy:
+      resources:
+        limits: {cpus: "0.2", memory: 96M}
+    logging: *logging
+
+  uxg-wan-health:
+    image: ghcr.io/home-operations/actions-runner:2.339.1@sha256:134b7ee276b3f4aa1dc2b5284355605110fea03d3517a21d9b14838b1e52a1dc
+    sysctls: {net.ipv4.tcp_congestion_control: bbr}   # per-netns; never inherit a changed host default
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [monitoring]
+    environment:
+      TZ: America/New_York
+      D: /config
+      K: /config
+      H: "10.255.255.42"
+      U: varuntirumala
+      LOG: /state/uxg-wan-health.log
+      PROM: /textfile/uxg_wan_health.prom
+      LOCK: /run/watchdogs/uxg-wan-health.lock
+      INTERVAL_SECS: "60"
+    volumes:
+      - /mnt/flashstor/apps/network-watchdogs-config:/config:ro
+      - /mnt/flashstor/apps/network-watchdogs-state:/state
+      - /mnt/flashstor/apps/network-watchdogs-state/textfile:/textfile
+    tmpfs:
+      - /tmp:size=16m,uid=1000,gid=1000,mode=0700
+      - /run/watchdogs:size=8m,uid=1000,gid=1000,mode=0700
+    command: ["/bin/bash", "-euo", "pipefail", "-c", "while true; do /config/uxg-wan-ensure.sh || true; sleep \"$${INTERVAL_SECS}\"; done"]
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 128M}
+    logging: *logging
+
+networks:
+  monitoring: {external: true}

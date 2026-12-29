@@ -1,0 +1,24 @@
+# Reconciled by truenas/reconciler/reconcile.py (see truenas/README.md).
+dirs:
+  - {path: /mnt/flashstor/apps/network-watchdogs-config, owner: "1000:1000", mode: "0750"}
+  - {path: /mnt/flashstor/apps/network-watchdogs-config/modules, owner: "1000:1000", mode: "0755"}
+  - {path: /mnt/flashstor/apps/network-watchdogs-state, owner: "1000:1000", mode: "0750"}
+  - {path: /mnt/flashstor/apps/network-watchdogs-state/textfile, owner: "1000:1000", mode: "0755"}
+files:
+  - {template: uxg-bbr-reconcile.sh, dest: /mnt/flashstor/apps/network-watchdogs-config/uxg-bbr-reconcile.sh, owner: "1000:1000", mode: "0555"}
+  - {template: mgateway1-guardrail.py, dest: /mnt/flashstor/apps/network-watchdogs-config/mgateway1-guardrail.py, owner: "1000:1000", mode: "0555"}
+  - {template: uxg-wan-ensure.sh, dest: /mnt/flashstor/apps/network-watchdogs-config/uxg-wan-ensure.sh, owner: "1000:1000", mode: "0555"}
+  - {template: wan-sentinel.sh, dest: /mnt/flashstor/apps/network-watchdogs-config/wan-sentinel.sh, owner: "1000:1000", mode: "0555"}
+health:
+  http: http://127.0.0.1:9145/healthz
+  netns: mgateway1-hardhang
+  expect: "ok"
+validate:
+  service: mgateway1-hardhang
+  entrypoint: python3
+  args: ["-B", "/config/mgateway1-guardrail.py", "--check"]
+ui:
+  title: Network Watchdogs
+  description: "Confined unprivileged external network watchdogs (#25 UXG BBR, #26 mgateway1 smartplug, #27 UXG WAN sentinel)"
+  icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/prometheus.png
+  home: https://github.com/GizmoTickler/home-ops
