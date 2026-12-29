@@ -164,6 +164,26 @@ groups:
     labels:
       component: infrastructure
       severity: warning
+  - alert: NodeEDACUncorrectableErrors
+    annotations:
+      description: 'Host {{ $labels.instance }} memory controller {{ $labels.controller }} recorded {{ $value }} uncorrectable ECC memory error(s). Replace the failing DIMM immediately to prevent kernel panics or data corruption.'
+      summary: 'CRITICAL: Uncorrectable ECC memory error on {{ $labels.instance }}'
+    expr: node_edac_uncorrectable_errors_total{job="node-exporter"} > 0
+    for: 1m
+    keep_firing_for: 30m
+    labels:
+      component: infrastructure
+      severity: critical
+  - alert: NodeEDACCorrectableErrorStorm
+    annotations:
+      description: 'Host {{ $labels.instance }} memory controller {{ $labels.controller }} logged {{ $value | printf "%.0f" }} new correctable ECC errors in the last 1h (>= 20/h threshold; isolated single-cell CEs are retired by kernel RAS_CEC/memmap). Accelerating CE rates indicate row/bank degradation approaching uncorrectable failure (on nas01 controller 0 = Socket 1 / NODE 2, known weak cell on DIMM_G1 S/N 91D630CC).'
+      summary: Accelerating ECC correctable error rate on {{ $labels.instance }} controller {{ $labels.controller }}
+    expr: increase(node_edac_correctable_errors_total{job="node-exporter"}[1h]) >= 20
+    for: 5m
+    keep_firing_for: 30m
+    labels:
+      component: infrastructure
+      severity: warning
 - interval: 60s
   name: nas01-storage-path.rules
   rules:
