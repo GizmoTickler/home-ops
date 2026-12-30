@@ -7,7 +7,7 @@ require (
 	charm.land/bubbletea/v2 v2.4.2
 	charm.land/fang/v2 v2.1.0
 	charm.land/huh/v2 v2.0.3
-	charm.land/lipgloss/v2 v2.1.1
+	charm.land/lipgloss/v2 v2.1.2
 	dario.cat/mergo v1.1.0
 	github.com/coreos/butane v0.29.0
 	github.com/diskfs/go-diskfs v1.9.6
