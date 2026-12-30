@@ -17,6 +17,7 @@ import (
 	configcmd "homeops-cli/cmd/config"
 	"homeops-cli/cmd/flatcar"
 	"homeops-cli/cmd/kubernetes"
+	"homeops-cli/cmd/nas"
 	opvault "homeops-cli/cmd/opvault"
 	"homeops-cli/cmd/talos"
 	"homeops-cli/cmd/vm"
@@ -142,6 +143,7 @@ Environment:
 		flatcar.NewCommand(),
 		flatcar.NewFCOSCommand(),
 		kubernetes.NewCommand(),
+		nas.NewCommand(),
 		talos.NewCommand(),
 		vm.NewVMCommand(),
 		opvault.NewCommand(),
@@ -390,6 +392,8 @@ var menuUnsupportedCommands = map[string]bool{
 	"homeops-cli k8s force-sync-externalsecret": true,
 	"homeops-cli k8s suspend":                   true,
 	"homeops-cli k8s resume":                    true,
+	"homeops-cli nas suspend":                   true,
+	"homeops-cli nas resume":                    true,
 	"homeops-cli op move":                       true,
 	"homeops-cli op duplicate":                  true,
 	"homeops-cli op create":                     true,

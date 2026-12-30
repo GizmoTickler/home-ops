@@ -39,6 +39,7 @@ func TestNewRootCommandAndEnvironment(t *testing.T) {
 	assert.True(t, subcommands["bootstrap"])
 	assert.True(t, subcommands["completion"])
 	assert.True(t, subcommands["k8s"])
+	assert.True(t, subcommands["nas"])
 	assert.True(t, subcommands["talos"])
 	assert.True(t, subcommands["volsync"])
 	assert.True(t, subcommands["workstation"])
