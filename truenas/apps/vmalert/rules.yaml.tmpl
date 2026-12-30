@@ -1165,7 +1165,7 @@ groups:
     annotations:
       description: "Disk {{ $labels.device }} on {{ $labels.instance }} current temperature is {{ $value }}°C (>= 55°C). Check chassis airflow and fan curve."
       summary: High disk temperature ({{ $value }}°C) on {{ $labels.instance }} disk {{ $labels.device }}
-    expr: smartctl_device_temperature{job="smartctl-exporter",temperature_type="current"} >= 55 and smartctl_device_temperature{job="smartctl-exporter",temperature_type="current"} < 65
+    expr: smartctl_device_temperature{job="smartctl-exporter",device!~"nvme.*",temperature_type="current"} >= 55 and smartctl_device_temperature{job="smartctl-exporter",device!~"nvme.*",temperature_type="current"} < 65
     for: 15m
     labels:
       component: storage
@@ -1174,7 +1174,25 @@ groups:
     annotations:
       description: "Disk {{ $labels.device }} on {{ $labels.instance }} current temperature is {{ $value }}°C (>= 65°C). Immediate thermal attention required."
       summary: Critical disk temperature ({{ $value }}°C) on {{ $labels.instance }} disk {{ $labels.device }}
-    expr: smartctl_device_temperature{job="smartctl-exporter",temperature_type="current"} >= 65
+    expr: smartctl_device_temperature{job="smartctl-exporter",device!~"nvme.*",temperature_type="current"} >= 65
+    for: 5m
+    labels:
+      component: storage
+      severity: critical
+  - alert: DiskNVMeTemperatureHigh
+    annotations:
+      description: "NVMe disk {{ $labels.device }} on {{ $labels.instance }} current temperature is {{ $value }}°C (>= 70°C). Check riser airflow and fan curve."
+      summary: High NVMe temperature ({{ $value }}°C) on {{ $labels.instance }} disk {{ $labels.device }}
+    expr: smartctl_device_temperature{job="smartctl-exporter",device=~"nvme.*",temperature_type="current"} >= 70 and smartctl_device_temperature{job="smartctl-exporter",device=~"nvme.*",temperature_type="current"} < 80
+    for: 15m
+    labels:
+      component: storage
+      severity: warning
+  - alert: DiskNVMeTemperatureCritical
+    annotations:
+      description: "NVMe disk {{ $labels.device }} on {{ $labels.instance }} current temperature is {{ $value }}°C (>= 80°C). Immediate thermal attention required."
+      summary: Critical NVMe temperature ({{ $value }}°C) on {{ $labels.instance }} disk {{ $labels.device }}
+    expr: smartctl_device_temperature{job="smartctl-exporter",device=~"nvme.*",temperature_type="current"} >= 80
     for: 5m
     labels:
       component: storage
