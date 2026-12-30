@@ -28,7 +28,14 @@ route:
       group_interval: 10m
       repeat_interval: 6h
       matchers:
-        - alertname=~"AAPJobFailuresDetected|AAPLicenseCapacityExhausted|AAPControllerDown|ZoneCore.*|GatusEndpointDown|ContainerOOMKilled|SC01.*"
+        - severity=critical
+    - receiver: n8n-triage
+      continue: true
+      group_wait: 1m
+      group_interval: 10m
+      repeat_interval: 6h
+      matchers:
+        - alertname=~"AAP.*|ZoneCore.*|GatusEndpointDown|ContainerOOMKilled|SC01.*|Disk.*|NodeRAID.*|Cellular.*|EdgeConntrack.*|UniFi.*|BackupGatewayDown"
     - receiver: pushover
       group_wait: 1m
       repeat_interval: 24h
