@@ -369,6 +369,14 @@ scrape_configs:
   relabel_configs:
   - target_label: instance
     replacement: autobrr
+- job_name: n8n
+  metrics_path: /n8n/metrics
+  static_configs:
+  - targets:
+    - envoy:9180
+  relabel_configs:
+  - target_label: instance
+    replacement: n8n
 - job_name: cadvisor
   scrape_interval: 30s
   static_configs:

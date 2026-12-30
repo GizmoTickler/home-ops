@@ -200,3 +200,16 @@ endpoints:
     conditions:
       - "[STATUS] == 200"
       - "[BODY].status == ok"
+  - name: OCI n8n (lnx-0)
+    group: Management
+    url: https://status.{{ op://Infrastructure/cluster-config/EXT_SECRET_DOMAIN }}/_n8n_healthz
+    interval: 1m
+    conditions:
+      - "[STATUS] == 200"
+      - "[BODY].status == ok"
+  - name: OCI Uptime Kuma
+    group: Management
+    url: https://status.{{ op://Infrastructure/cluster-config/EXT_SECRET_DOMAIN }}/dashboard
+    interval: 1m
+    conditions:
+      - "[STATUS] == 200"

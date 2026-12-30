@@ -1,5 +1,5 @@
 # n8n — Workflow automation (editor n8n.<domain> internal; webhooks n8n-webhook.<domain> via the tunnel)
-# Listens: n8n:8080 on the shared `apps` network; https://n8n.<domain> (internal) and https://n8n-webhook.<domain> (external /webhook* + /form* only) via Caddy.
+# Listens: n8n:8080 on the shared `apps` network; https://n8n.<domain> (internal) and https://n8n-webhook.<domain> (external /webhook* + /form* only) via Envoy.
 # Data:    /mnt/flashstor/apps/n8n-data (SQLite + settings)
 # Managed by truenas/reconciler — edit here and merge (see truenas/README.md).
 x-logging: &logging
@@ -25,6 +25,7 @@ services:
       N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "false"
       N8N_LOG_LEVEL: "info"
       N8N_LOG_OUTPUT: "console"
+      N8N_METRICS: "true"
       N8N_PORT: "8080"
       N8N_PROTOCOL: "https"
       WEBHOOK_URL: "https://n8n-webhook.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}"
