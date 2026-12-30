@@ -200,16 +200,18 @@ endpoints:
     conditions:
       - "[STATUS] == 200"
       - "[BODY].status == ok"
+  # Gatus (SGT 25) only has ICMP to WAN (SGT 0); route OCI HTTPS checks via internal n8n (SGT 15).
   - name: OCI n8n (lnx-0)
     group: Management
-    url: https://status.{{ op://Infrastructure/cluster-config/EXT_SECRET_DOMAIN }}/_n8n_healthz
+    url: https://n8n.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}/webhook/oci-health?target=n8n
     interval: 1m
     conditions:
       - "[STATUS] == 200"
       - "[BODY].status == ok"
   - name: OCI Uptime Kuma
     group: Management
-    url: https://status.{{ op://Infrastructure/cluster-config/EXT_SECRET_DOMAIN }}/dashboard
+    url: https://n8n.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}/webhook/oci-health?target=kuma
     interval: 1m
     conditions:
       - "[STATUS] == 200"
+      - "[BODY].status == ok"
