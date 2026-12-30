@@ -225,7 +225,7 @@ def test_prune_docker_protects_rollback_active_desired_and_recent(ctx, monkeypat
             return _cp(0, "c1\n")
         if cmd[:4] == ["docker", "inspect", "--format", "{{.Image}}"]:
             return _cp(0, "sha256:active\n")
-        if cmd[:4] == ["docker", "images", "-q", "--no-trunc"]:
+        if cmd[:4] == ["docker", "images", "-aq", "--no-trunc"]:
             return _cp(0, "sha256:active\nsha256:rollback\nsha256:desired\nsha256:recent\nsha256:old_junk\n")
         if cmd[:3] == ["docker", "image", "inspect"]:
             return _cp(0, json.dumps([

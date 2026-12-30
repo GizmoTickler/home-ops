@@ -125,15 +125,17 @@ def prune_docker(cfg, ctx, desired_images=None, now=None, force=False):
             return 0, False
         protected_ids.update(x.strip() for x in ins.stdout.splitlines() if x.strip())
 
-    # 2. Inspect all local images to preserve rollback pins, desired refs, and recent images
-    imgs_r = rt.sh(["docker", "images", "-q", "--no-trunc"], timeout=30)
+    # 2. Inspect all local images (including digest-only untagged images via -aq) to preserve rollback pins,
+    # desired refs, and recent images.
+    imgs_r = rt.sh(["docker", "images", "-aq", "--no-trunc"], timeout=30)
     if imgs_r.returncode != 0:
         return 0, False
     img_ids = sorted({x.strip() for x in imgs_r.stdout.splitlines() if x.strip()})
     desired_set = set(desired_images or ())
     candidates = []
-    if img_ids:
-        ins_r = rt.sh(["docker", "image", "inspect", *img_ids], timeout=60)
+    for off in range(0, len(img_ids), 50):
+        batch = img_ids[off:off + 50]
+        ins_r = rt.sh(["docker", "image", "inspect", *batch], timeout=60)
         if ins_r.returncode != 0:
             return 0, False
         for img in json.loads(ins_r.stdout or "[]"):
