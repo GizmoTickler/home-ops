@@ -32,6 +32,8 @@ scrape_configs:
     - edge1.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
     - zonecore-0.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
     - zonecore-1.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
+    - logcore-0.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
+    - logcore-1.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
     - 192.168.120.243
     - 10.255.255.46
     - 10.255.255.50

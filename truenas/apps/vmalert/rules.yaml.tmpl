@@ -69,7 +69,7 @@ groups:
     annotations:
       description: 'The TLS certificate presented by Gatus check "{{ $labels.name }}" ({{ $labels.group }}) expires in {{ $value | humanize }} days.'
       summary: TLS certificate on {{ $labels.name }} expires in {{ $value | humanize }} days
-    expr: (gatus_results_certificate_expiration_seconds{job="gatus", name=~"TrueNAS.*|Proxmox.*|UniFi.*|1Password.*|AAP.*|Jellyfin|SeaweedFS.*"} > 0) / 86400 < 14
+    expr: (gatus_results_certificate_expiration_seconds{job="gatus", name=~"TrueNAS.*|Proxmox.*|UniFi.*|1Password.*|AAP.*|LogCore.*|Jellyfin|SeaweedFS.*"} > 0) / 86400 < 14
     for: 1h
     labels:
       component: certificates
