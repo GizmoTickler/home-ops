@@ -1223,9 +1223,11 @@ static_resources:
                       if h:get("upgrade") ~= nil then return end
                       local accept = string.lower(h:get("accept") or "")
                       if not string.find(accept, "text/html", 1, true) then return end
-                      local cookie = h:get("cookie") or ""
-                      if not (string.find(cookie, "OauthHMAC-", 1, true) or string.find(cookie, "gatus_session=", 1, true)) then return end
+                      local host = string.lower(h:get(":authority") or "")
+                      if string.find(host, "^status%.") and not string.find(h:get("cookie") or "", "gatus_session=", 1, true) then return end
                       h:remove("accept-encoding")
+                      h:remove("if-none-match")
+                      h:remove("if-modified-since")
                       request_handle:streamInfo():dynamicMetadata():set("achva.signout_pill", "inject", true)
                     end
                     function envoy_on_response(response_handle)
