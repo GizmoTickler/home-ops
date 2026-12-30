@@ -176,7 +176,7 @@ func showInteractiveMenu(rootCmd *cobra.Command) error {
 	if err := config.LoadError(); err != nil && config.IsExplicitLoadError(err) {
 		return err
 	}
-	ui.PrintBanner(fmt.Sprintf("homeops %s — clusters, VMs, and secrets from one CLI", version))
+	ui.PrintBanner(fmt.Sprintf("homeops %s — TrueNAS apps, clusters, VMs, and secrets from one CLI", version))
 	for {
 		// Build the menu from the live command tree so it never drifts from the
 		// registered subcommands. Skip hidden + non-interactive helpers.
@@ -392,8 +392,6 @@ var menuUnsupportedCommands = map[string]bool{
 	"homeops-cli k8s force-sync-externalsecret": true,
 	"homeops-cli k8s suspend":                   true,
 	"homeops-cli k8s resume":                    true,
-	"homeops-cli nas suspend":                   true,
-	"homeops-cli nas resume":                    true,
 	"homeops-cli op move":                       true,
 	"homeops-cli op duplicate":                  true,
 	"homeops-cli op create":                     true,

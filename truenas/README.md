@@ -58,13 +58,14 @@ truenas/
 ## Day-2 CLI (`homeops-cli nas`)
 Operate nas01 from your workstation without long SSH invocations:
 ```bash
+homeops-cli nas dashboard                       # interactive Bubbletea TUI (filter, diff, apply, logs, suspend/resume, gc)
 homeops-cli nas status                          # live app table, commits, suspended/circuit-open flags (--json)
-homeops-cli nas diff [app...]                   # dry-run on nas01 against origin/main
+homeops-cli nas diff [app...]                   # dry-run on nas01 against origin/main (live Bubbletea progress bar on TTY)
 homeops-cli nas diff --local [app...]           # stream uncommitted local truenas/ to nas01 for live dry-run & Envoy validate
 homeops-cli nas apply [app...] [--force]        # trigger reconcile on nas01 (alias: reconcile)
-homeops-cli nas logs [app] [-n 100] [-f]        # tail reconcile.log or an app's Docker container logs
-homeops-cli nas suspend <app> --for 2h          # pause an app temporarily for live debugging
-homeops-cli nas resume <app>                    # resume app & clear any open circuit breaker
+homeops-cli nas logs [app] [-n 100] [-f] [-p]   # tail reconcile.log or an app's Docker container logs (-p fuzzy picker)
+homeops-cli nas suspend [app] --for 2h          # pause an app temporarily (fuzzy app + duration picker when omitted)
+homeops-cli nas resume [app]                    # resume app & clear any open circuit breaker (fuzzy picker when omitted)
 homeops-cli nas gc [--dry-run]                  # run Docker image/volume GC on demand
 homeops-cli nas compile [envoy|gatus|east-west|aliases|compose <app>]
 ```

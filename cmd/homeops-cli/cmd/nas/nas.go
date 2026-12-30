@@ -54,14 +54,17 @@ type sshRunSpec struct {
 	Timeout time.Duration
 }
 
-// runSSHFn executes a remote SSH command. Swappable in tests.
-var runSSHFn = defaultRunSSH
-
-// runLocalFn executes a local command (e.g. python3 compile.py). Swappable in tests.
-var runLocalFn = defaultRunLocal
-
-// findRepoRootFn locates the git repository root containing truenas/. Swappable in tests.
-var findRepoRootFn = findRepoRoot
+// Swappable hooks for unit testing.
+var (
+	runSSHFn       = defaultRunSSH
+	runLocalFn     = defaultRunLocal
+	findRepoRootFn = findRepoRoot
+	spinWithFuncFn = ui.SpinWithFunc
+	filterPromptFn = ui.Filter
+	choosePromptFn = ui.Choose
+	inputPromptFn  = ui.Input
+	confirmFn      = ui.Confirm
+)
 
 // NewCommand creates the `homeops-cli nas` command group.
 func NewCommand() *cobra.Command {
@@ -70,8 +73,8 @@ func NewCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "nas",
 		Short: "Manage TrueNAS (nas01) GitOps apps and reconciler",
-		Long: `Inspect, diff, reconcile, suspend, resume, tail logs, run Docker GC, and
-compile TrueNAS (nas01) custom-app GitOps manifests from your workstation.`,
+		Long: `Inspect, diff, reconcile, suspend, resume, tail logs, run Docker GC,
+launch the live Bubbletea dashboard, and compile TrueNAS (nas01) GitOps manifests.`,
 	}
 
 	cmd.PersistentFlags().StringVar(&opts.Host, "host", "", "TrueNAS SSH host or IP (default: homeops.yaml truenas.spice_host, $HOMEOPS_NAS_HOST, or nas01)")
@@ -80,6 +83,7 @@ compile TrueNAS (nas01) custom-app GitOps manifests from your workstation.`,
 	cmd.PersistentFlags().StringVar(&opts.Port, "port", defaultSSHPort, "TrueNAS SSH port")
 
 	cmd.AddCommand(
+		newDashboardCommand(&opts),
 		newStatusCommand(&opts),
 		newDiffCommand(&opts),
 		newApplyCommand(&opts),
@@ -225,6 +229,25 @@ func findRepoRoot() (string, error) {
 	}
 }
 
+func listLocalApps(repoRoot string) []string {
+	appsDir := filepath.Join(repoRoot, "truenas", "apps")
+	entries, err := os.ReadDir(appsDir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(appsDir, e.Name(), "compose.yaml")); err == nil {
+			out = append(out, e.Name())
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // ---- status ----------------------------------------------------------------
 
 type nasStatus struct {
@@ -259,6 +282,54 @@ type liveAppEntry struct {
 	Version   string `json:"version"`
 }
 
+func fetchNASStatusRaw(ctx context.Context, target targetOpts) (string, error) {
+	remote := fmt.Sprintf("sudo -n python3 %s --status", common.ShellQuote(remoteReconciler))
+	out, err := runSSHFn(ctx, sshRunSpec{
+		Target:  target,
+		Command: remote,
+		Timeout: 60 * time.Second,
+	})
+	if err != nil {
+		return "", err
+	}
+	// TrueNAS SSH login banner may precede JSON; locate the opening '{'.
+	idx := strings.IndexByte(out, '{')
+	if idx < 0 {
+		return "", fmt.Errorf("unexpected status output from %s (no JSON object found)", target.Host)
+	}
+	return strings.TrimSpace(out[idx:]), nil
+}
+
+func fetchNASStatus(ctx context.Context, target targetOpts) (*nasStatus, error) {
+	payload, err := fetchNASStatusRaw(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	var st nasStatus
+	if err := json.Unmarshal([]byte(payload), &st); err != nil {
+		return nil, fmt.Errorf("parse nas status JSON: %w", err)
+	}
+	return &st, nil
+}
+
+func fetchAppNamesWithSpinner(ctx context.Context, target targetOpts) (*nasStatus, []string, error) {
+	var st *nasStatus
+	err := spinWithFuncFn(fmt.Sprintf("Fetching apps from %s...", target.Host), func() error {
+		var fetchErr error
+		st, fetchErr = fetchNASStatus(ctx, target)
+		return fetchErr
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	rows := buildDashRows(st)
+	names := make([]string, 0, len(rows))
+	for _, r := range rows {
+		names = append(names, r.Name)
+	}
+	return st, names, nil
+}
+
 func newStatusCommand(opts *targetOpts) *cobra.Command {
 	var rawJSON bool
 	cmd := &cobra.Command{
@@ -266,23 +337,22 @@ func newStatusCommand(opts *targetOpts) *cobra.Command {
 		Short: "Show nas01 reconciler status, commits, and live app states",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			target := resolveTarget(*opts)
-			remote := fmt.Sprintf("sudo -n python3 %s --status", common.ShellQuote(remoteReconciler))
-			out, err := runSSHFn(cmd.Context(), sshRunSpec{
-				Target:  target,
-				Command: remote,
-				Timeout: 60 * time.Second,
-			})
-			if err != nil {
+			var payload string
+			if rawJSON {
+				var err error
+				payload, err = fetchNASStatusRaw(cmd.Context(), target)
+				if err != nil {
+					return err
+				}
+				_, err = fmt.Fprintln(cmd.OutOrStdout(), payload)
 				return err
 			}
-			// TrueNAS SSH login banner may precede JSON; locate the opening '{'.
-			idx := strings.IndexByte(out, '{')
-			if idx < 0 {
-				return fmt.Errorf("unexpected status output from %s (no JSON object found)", target.Host)
-			}
-			payload := strings.TrimSpace(out[idx:])
-			if rawJSON {
-				_, err = fmt.Fprintln(cmd.OutOrStdout(), payload)
+			err := spinWithFuncFn(fmt.Sprintf("Fetching reconciler status from %s...", target.Host), func() error {
+				var fetchErr error
+				payload, fetchErr = fetchNASStatusRaw(cmd.Context(), target)
+				return fetchErr
+			})
+			if err != nil {
 				return err
 			}
 			var st nasStatus
@@ -311,73 +381,33 @@ func renderStatus(w io.Writer, st *nasStatus) error {
 	if st.LastDockerGC != nil && *st.LastDockerGC > 0 {
 		gcStr = time.Unix(*st.LastDockerGC, 0).UTC().Format("2006-01-02 15:04Z")
 	}
-	_, _ = fmt.Fprintf(w, "Converged: %s  Deployed: %s  LKG: %s  Failed streak: %d  Last GC: %s\n\n",
+	summaryLine := fmt.Sprintf("Converged: %s  Deployed: %s  LKG: %s  Failed streak: %d  Last GC: %s",
 		shortSHA(st.ConvergedCommit), shortSHA(st.DeployedCommit), shortSHA(st.LastGoodReconciler),
 		st.ConsecutiveFailedRuns, gcStr)
+	if box := ui.InfoBox("nas01 TrueNAS GitOps", summaryLine); box != "" {
+		_, _ = fmt.Fprintln(w, box)
+	} else {
+		_, _ = fmt.Fprintln(w, summaryLine)
+		_, _ = fmt.Fprintln(w)
+	}
 
-	appliedSet := make(map[string]bool, len(st.AppliedApps))
-	nameSet := make(map[string]bool, len(st.AppliedApps)+len(st.LiveApps))
-	for _, a := range st.AppliedApps {
-		appliedSet[a] = true
-		nameSet[a] = true
-	}
-	for a := range st.LiveApps {
-		if !strings.HasPrefix(a, "_") {
-			nameSet[a] = true
-		}
-	}
-	names := make([]string, 0, len(nameSet))
-	for n := range nameSet {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-
-	rows := make([][]string, 0, len(names))
-	for _, n := range names {
-		live, ok := st.LiveApps[n]
-		state := "ABSENT"
-		ver := "-"
-		if ok {
-			state = live.State
-			if live.Version != "" {
-				ver = live.Version
-			}
-		}
-		var flags []string
-		if !appliedSet[n] && ok {
-			flags = append(flags, "UNMANAGED")
-		}
-		if s, ok := st.Suspended[n]; ok {
-			if s.Until != nil {
-				flags = append(flags, fmt.Sprintf("SUSPENDED until %s", time.Unix(*s.Until, 0).UTC().Format("15:04Z")))
-			} else {
-				flags = append(flags, "SUSPENDED (indefinite)")
-			}
-		}
-		if f, ok := st.FailedDeploys[n]; ok {
-			flags = append(flags, fmt.Sprintf("CIRCUIT OPEN (%dx: %s)", f.Count, truncate(f.Error, 48)))
-		}
-		if st.RollbackFailed[n] > 0 {
-			flags = append(flags, "ROLLBACK FAILED")
-		}
-		flagStr := "ok"
-		if len(flags) > 0 {
-			flagStr = strings.Join(flags, "; ")
-		}
-		rows = append(rows, []string{n, state, ver, flagStr})
+	dashRows := buildDashRows(st)
+	rows := make([][]string, 0, len(dashRows))
+	for _, r := range dashRows {
+		rows = append(rows, []string{r.Name, r.State, r.Version, r.Status})
 	}
 	_, err := fmt.Fprintln(w, ui.Table([]string{"APP", "STATE", "VERSION", "STATUS"}, rows))
 	return err
 }
 
-func truncate(s string, max int) string {
-	if len(s) <= max {
+func truncate(s string, maxLen int) string {
+	if len(s) <= maxLen {
 		return s
 	}
-	if max <= 3 {
-		return s[:max]
+	if maxLen <= 3 {
+		return s[:maxLen]
 	}
-	return s[:max-3] + "..."
+	return s[:maxLen-3] + "..."
 }
 
 // ---- diff ------------------------------------------------------------------
@@ -400,14 +430,21 @@ func newDiffCommand(opts *targetOpts) *cobra.Command {
 			for _, app := range args {
 				remoteArgs = append(remoteArgs, "--app", app)
 			}
-			_, err := runSSHFn(cmd.Context(), sshRunSpec{
+			expected := len(args)
+			if expected == 0 {
+				if root, err := findRepoRootFn(); err == nil {
+					expected = len(listLocalApps(root))
+				}
+			}
+			title := fmt.Sprintf("Dry-run diff on %s", target.Host)
+			if len(args) > 0 {
+				title += fmt.Sprintf(" (%s)", strings.Join(args, ", "))
+			}
+			return runStreamCommand(cmd.Context(), title, expected, sshRunSpec{
 				Target:  target,
 				Command: joinShell(remoteArgs),
-				Stdout:  cmd.OutOrStdout(),
-				Stderr:  cmd.ErrOrStderr(),
 				Timeout: 10 * time.Minute,
-			})
-			return err
+			}, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().BoolVar(&local, "local", false, "Stream local uncommitted truenas/ tree to nas01 for live dry-run & preflight")
@@ -433,15 +470,20 @@ func runLocalDiff(cmd *cobra.Command, target targetOpts, apps []string) error {
 		`d=$(mktemp -d /var/tmp/homeops-nas-diff.XXXXXX) && trap 'rm -rf "$d"' EXIT && tar -xzf - -C "$d" && sudo -n env PYTHONDONTWRITEBYTECODE=1 python3 "$d/truenas/reconciler/reconcile.py" --dry-run --no-pull --checkout "$d"%s`,
 		appFlags.String(),
 	)
-	_, err = runSSHFn(cmd.Context(), sshRunSpec{
+	expected := len(apps)
+	if expected == 0 {
+		expected = len(listLocalApps(root))
+	}
+	title := fmt.Sprintf("Local dry-run diff on %s", target.Host)
+	if len(apps) > 0 {
+		title += fmt.Sprintf(" (%s)", strings.Join(apps, ", "))
+	}
+	return runStreamCommand(cmd.Context(), title, expected, sshRunSpec{
 		Target:  target,
 		Command: remote,
 		Stdin:   bytes.NewReader(archive),
-		Stdout:  cmd.OutOrStdout(),
-		Stderr:  cmd.ErrOrStderr(),
 		Timeout: 10 * time.Minute,
-	})
-	return err
+	}, cmd.OutOrStdout(), cmd.ErrOrStderr())
 }
 
 func packTruenasTarGz(repoRoot string) ([]byte, error) {
@@ -519,6 +561,25 @@ func newApplyCommand(opts *targetOpts) *cobra.Command {
 		Short:   "Trigger a live reconcile on nas01 (all apps or specific app(s))",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			target := resolveTarget(*opts)
+			if (force || noCIGate) && isInteractiveFn() {
+				var warnings []string
+				if force {
+					warnings = append(warnings, "--force (bypasses rollback circuit breaker)")
+				}
+				if noCIGate {
+					warnings = append(warnings, "--no-ci-gate (deploys unchecked branch tip)")
+				}
+				ok, err := confirmFn(fmt.Sprintf("Proceed with %s on %s?", strings.Join(warnings, " + "), target.Host), false)
+				if err != nil {
+					if ui.IsCancellation(err) {
+						return nil
+					}
+					return err
+				}
+				if !ok {
+					return nil
+				}
+			}
 			remoteArgs := []string{"sudo", "-n", "python3", remoteLauncher, "--wait-lock", "300", "--if-locked", "fail"}
 			if force {
 				remoteArgs = append(remoteArgs, "--force")
@@ -532,14 +593,21 @@ func newApplyCommand(opts *targetOpts) *cobra.Command {
 			for _, app := range args {
 				remoteArgs = append(remoteArgs, "--app", app)
 			}
-			_, err := runSSHFn(cmd.Context(), sshRunSpec{
+			expected := len(args)
+			if expected == 0 {
+				if root, err := findRepoRootFn(); err == nil {
+					expected = len(listLocalApps(root))
+				}
+			}
+			title := fmt.Sprintf("Reconciling %s", target.Host)
+			if len(args) > 0 {
+				title += fmt.Sprintf(" (%s)", strings.Join(args, ", "))
+			}
+			return runStreamCommand(cmd.Context(), title, expected, sshRunSpec{
 				Target:  target,
 				Command: joinShell(remoteArgs),
-				Stdout:  cmd.OutOrStdout(),
-				Stderr:  cmd.ErrOrStderr(),
 				Timeout: 20 * time.Minute,
-			})
-			return err
+			}, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "Bypass rollback circuit breaker")
@@ -554,14 +622,35 @@ func newLogsCommand(opts *targetOpts) *cobra.Command {
 	var lines int
 	var follow bool
 	var service string
+	var pick bool
 	cmd := &cobra.Command{
 		Use:   "logs [app]",
 		Short: "Tail reconciler logs (default) or an app's Docker container logs on nas01",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			target := resolveTarget(*opts)
+			app := ""
+			if len(args) == 1 {
+				app = args[0]
+			} else if pick && isInteractiveFn() {
+				_, names, err := fetchAppNamesWithSpinner(cmd.Context(), target)
+				if err != nil {
+					return err
+				}
+				choices := append([]string{"(reconciler log)"}, names...)
+				sel, err := filterPromptFn("Select log source:", choices)
+				if err != nil {
+					if ui.IsCancellation(err) {
+						return nil
+					}
+					return err
+				}
+				if sel != "(reconciler log)" {
+					app = sel
+				}
+			}
 			var remote string
-			if len(args) == 0 {
+			if app == "" {
 				tailArgs := []string{"sudo", "-n", "tail", "-n", fmt.Sprintf("%d", lines)}
 				if follow {
 					tailArgs = append(tailArgs, "-f")
@@ -569,25 +658,7 @@ func newLogsCommand(opts *targetOpts) *cobra.Command {
 				tailArgs = append(tailArgs, remoteLogFile)
 				remote = joinShell(tailArgs)
 			} else {
-				app := args[0]
-				svc := service
-				if svc == "" {
-					svc = app
-				}
-				// Find running/exited container matching ix-<app>-<svc> or first container in project ix-<app>
-				fFlag := ""
-				if follow {
-					fFlag = " -f"
-				}
-				remote = fmt.Sprintf(
-					`cid=$(sudo -n docker ps -aq --filter %s --filter %s | head -n1); [ -n "$cid" ] || cid=$(sudo -n docker ps -aq --filter %s | head -n1); [ -n "$cid" ] || { echo "no container found for app %s" >&2; exit 1; }; sudo -n docker logs --tail %d%s "$cid"`,
-					common.ShellQuote("label=com.docker.compose.project=ix-"+app),
-					common.ShellQuote("label=com.docker.compose.service="+svc),
-					common.ShellQuote("label=com.docker.compose.project=ix-"+app),
-					app,
-					lines,
-					fFlag,
-				)
+				remote = buildContainerLogsCmd(app, service, lines, follow)
 			}
 			timeout := 2 * time.Minute
 			if follow {
@@ -606,6 +677,7 @@ func newLogsCommand(opts *targetOpts) *cobra.Command {
 	cmd.Flags().IntVarP(&lines, "lines", "n", 100, "Number of trailing log lines to show")
 	cmd.Flags().BoolVarP(&follow, "follow", "f", false, "Stream logs continuously")
 	cmd.Flags().StringVarP(&service, "service", "s", "", "Specific compose service name within the app")
+	cmd.Flags().BoolVarP(&pick, "pick", "p", false, "Interactively pick the log source (reconciler or app)")
 	return cmd
 }
 
@@ -615,25 +687,83 @@ func newSuspendCommand(opts *targetOpts) *cobra.Command {
 	var duration string
 	var reason string
 	cmd := &cobra.Command{
-		Use:   "suspend <app>",
+		Use:   "suspend [app]",
 		Short: "Temporarily pause reconciliation for an app on nas01",
-		Args:  cobra.ExactArgs(1),
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			target := resolveTarget(*opts)
+			app := ""
+			if len(args) == 1 {
+				app = args[0]
+			} else {
+				if !isInteractiveFn() {
+					return fmt.Errorf("app name is required in non-interactive mode: homeops-cli nas suspend <app>")
+				}
+				_, names, err := fetchAppNamesWithSpinner(cmd.Context(), target)
+				if err != nil {
+					return err
+				}
+				if len(names) == 0 {
+					return fmt.Errorf("no apps found on %s", target.Host)
+				}
+				app, err = filterPromptFn("Select app to suspend:", names)
+				if err != nil {
+					if ui.IsCancellation(err) {
+						return nil
+					}
+					return err
+				}
+				if !cmd.Flags().Changed("for") {
+					durChoice, err := choosePromptFn("Suspend duration:", []string{"30m", "2h", "6h", "24h", "indefinite"})
+					if err != nil {
+						if ui.IsCancellation(err) {
+							return nil
+						}
+						return err
+					}
+					duration = durChoice
+				}
+				if !cmd.Flags().Changed("reason") {
+					rIn, err := inputPromptFn("Reason for suspend:", reason)
+					if err != nil {
+						if ui.IsCancellation(err) {
+							return nil
+						}
+						return err
+					}
+					if rIn != "" {
+						reason = rIn
+					}
+				}
+			}
+
 			remoteArgs := []string{
 				"sudo", "-n", "python3", remoteReconciler,
-				"--suspend", args[0],
+				"--suspend", app,
 				"--for", duration,
 				"--reason", reason,
 			}
-			_, err := runSSHFn(cmd.Context(), sshRunSpec{
-				Target:  target,
-				Command: joinShell(remoteArgs),
-				Stdout:  cmd.OutOrStdout(),
-				Stderr:  cmd.ErrOrStderr(),
-				Timeout: 2 * time.Minute,
+			var out string
+			err := spinWithFuncFn(fmt.Sprintf("Suspending %s (%s) on %s...", app, duration, target.Host), func() error {
+				var runErr error
+				out, runErr = runSSHFn(cmd.Context(), sshRunSpec{
+					Target:  target,
+					Command: joinShell(remoteArgs),
+					Timeout: 2 * time.Minute,
+				})
+				return runErr
 			})
-			return err
+			if err != nil {
+				return err
+			}
+			if box := ui.SuccessBox("Suspended "+app, fmt.Sprintf("Duration: %s  Reason: %s", duration, reason)); box != "" {
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), box)
+				return nil
+			}
+			if trimmed := strings.TrimSpace(out); trimmed != "" {
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), trimmed)
+			}
+			return nil
 		},
 	}
 	cmd.Flags().StringVar(&duration, "for", "2h", "Pause duration (e.g. 30m, 2h, 1d, or indefinite)")
@@ -643,20 +773,69 @@ func newSuspendCommand(opts *targetOpts) *cobra.Command {
 
 func newResumeCommand(opts *targetOpts) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "resume <app>",
+		Use:   "resume [app]",
 		Short: "Resume reconciliation (and clear any open circuit breaker) for an app on nas01",
-		Args:  cobra.ExactArgs(1),
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			target := resolveTarget(*opts)
-			remoteArgs := []string{"sudo", "-n", "python3", remoteReconciler, "--resume", args[0]}
-			_, err := runSSHFn(cmd.Context(), sshRunSpec{
-				Target:  target,
-				Command: joinShell(remoteArgs),
-				Stdout:  cmd.OutOrStdout(),
-				Stderr:  cmd.ErrOrStderr(),
-				Timeout: 2 * time.Minute,
+			app := ""
+			if len(args) == 1 {
+				app = args[0]
+			} else {
+				if !isInteractiveFn() {
+					return fmt.Errorf("app name is required in non-interactive mode: homeops-cli nas resume <app>")
+				}
+				st, names, err := fetchAppNamesWithSpinner(cmd.Context(), target)
+				if err != nil {
+					return err
+				}
+				// Surface suspended / circuit-open apps first for one-keystroke resumption.
+				var prioritized, rest []string
+				for _, n := range names {
+					if _, isSusp := st.Suspended[n]; isSusp {
+						prioritized = append(prioritized, n+" (suspended)")
+					} else if _, isOpen := st.FailedDeploys[n]; isOpen {
+						prioritized = append(prioritized, n+" (circuit open)")
+					} else {
+						rest = append(rest, n)
+					}
+				}
+				choices := append(prioritized, rest...)
+				if len(choices) == 0 {
+					return fmt.Errorf("no apps found on %s", target.Host)
+				}
+				sel, err := filterPromptFn("Select app to resume:", choices)
+				if err != nil {
+					if ui.IsCancellation(err) {
+						return nil
+					}
+					return err
+				}
+				app = strings.Fields(sel)[0]
+			}
+
+			remoteArgs := []string{"sudo", "-n", "python3", remoteReconciler, "--resume", app}
+			var out string
+			err := spinWithFuncFn(fmt.Sprintf("Resuming %s on %s...", app, target.Host), func() error {
+				var runErr error
+				out, runErr = runSSHFn(cmd.Context(), sshRunSpec{
+					Target:  target,
+					Command: joinShell(remoteArgs),
+					Timeout: 2 * time.Minute,
+				})
+				return runErr
 			})
-			return err
+			if err != nil {
+				return err
+			}
+			if box := ui.SuccessBox("Resumed "+app, "Suspension & circuit breaker cleared"); box != "" {
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), box)
+				return nil
+			}
+			if trimmed := strings.TrimSpace(out); trimmed != "" {
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), trimmed)
+			}
+			return nil
 		},
 	}
 	return cmd
@@ -671,18 +850,31 @@ func newGCCommand(opts *targetOpts) *cobra.Command {
 		Short: "Run Docker unused-image and anonymous-volume garbage collection on nas01",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			target := resolveTarget(*opts)
+			if !dryRun && isInteractiveFn() {
+				ok, err := confirmFn(fmt.Sprintf("Prune unused old Docker images and anonymous volumes on %s?", target.Host), true)
+				if err != nil {
+					if ui.IsCancellation(err) {
+						return nil
+					}
+					return err
+				}
+				if !ok {
+					return nil
+				}
+			}
 			remoteArgs := []string{"sudo", "-n", "python3", remoteReconciler, "--gc"}
 			if dryRun {
 				remoteArgs = append(remoteArgs, "--dry-run")
 			}
-			_, err := runSSHFn(cmd.Context(), sshRunSpec{
+			title := fmt.Sprintf("Docker GC on %s", target.Host)
+			if dryRun {
+				title += " (dry-run)"
+			}
+			return runStreamCommand(cmd.Context(), title, 0, sshRunSpec{
 				Target:  target,
 				Command: joinShell(remoteArgs),
-				Stdout:  cmd.OutOrStdout(),
-				Stderr:  cmd.ErrOrStderr(),
 				Timeout: 10 * time.Minute,
-			})
-			return err
+			}, cmd.OutOrStdout(), cmd.ErrOrStderr())
 		},
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Report images/volumes that would be pruned without deleting")
@@ -705,7 +897,35 @@ func newCompileCommand() *cobra.Command {
 			if _, err := os.Stat(script); err != nil {
 				return fmt.Errorf("compiler script not found at %s: %w", script, err)
 			}
-			pyArgs := append([]string{script, "--root", root}, args...)
+
+			resolvedArgs := append([]string(nil), args...)
+			if len(resolvedArgs) == 0 && isInteractiveFn() {
+				sel, err := choosePromptFn("Select compiled artifact to inspect:", []string{
+					"all", "envoy", "gatus", "east-west", "aliases", "compose",
+				})
+				if err != nil {
+					if ui.IsCancellation(err) {
+						return nil
+					}
+					return err
+				}
+				resolvedArgs = append(resolvedArgs, sel)
+			}
+			if len(resolvedArgs) == 1 && resolvedArgs[0] == "compose" && isInteractiveFn() {
+				apps := listLocalApps(root)
+				if len(apps) > 0 {
+					appSel, err := filterPromptFn("Select app compose to render:", apps)
+					if err != nil {
+						if ui.IsCancellation(err) {
+							return nil
+						}
+						return err
+					}
+					resolvedArgs = append(resolvedArgs, appSel)
+				}
+			}
+
+			pyArgs := append([]string{script, "--root", root}, resolvedArgs...)
 			if err := runLocalFn(cmd.Context(), "python3", pyArgs, cmd.OutOrStdout(), cmd.ErrOrStderr()); err != nil {
 				var exitErr *exec.ExitError
 				if errors.As(err, &exitErr) {

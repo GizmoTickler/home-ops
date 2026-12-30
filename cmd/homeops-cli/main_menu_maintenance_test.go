@@ -22,6 +22,14 @@ func TestMenuExcludesNamespaceRequiredMaintenanceCommands(t *testing.T) {
 	} {
 		assert.Truef(t, menuUnsupportedCommands[path], "%s should be excluded from the interactive menu", path)
 	}
+	for _, path := range []string{
+		"homeops-cli nas dashboard",
+		"homeops-cli nas status",
+		"homeops-cli nas suspend",
+		"homeops-cli nas resume",
+	} {
+		assert.Falsef(t, menuUnsupportedCommands[path], "%s should be available in the interactive menu", path)
+	}
 }
 
 func TestSubcommandMenuSkipsUnsupportedCommands(t *testing.T) {
