@@ -7,3 +7,8 @@ ui:
   description: qBittorrent web UI / automation (Pocket ID via its own OIDC; logs in to qBittorrent with credentials)
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/qui.png
   home: https://github.com/autobrr/qui
+ingress:
+  host: qui
+  port: 80
+east_west:
+- media_cluster

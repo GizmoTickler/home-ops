@@ -18,20 +18,35 @@ def cfg_get(cfg, key):
     return v
 
 
+def obj_has_op_refs(obj):
+    """Return True if any string leaf inside `obj` contains a `{{ op://... }}` reference."""
+    if isinstance(obj, str):
+        return bool(rt.REF.search(obj))
+    if isinstance(obj, dict):
+        return any(obj_has_op_refs(v) for v in obj.values())
+    if isinstance(obj, list):
+        return any(obj_has_op_refs(v) for v in obj)
+    return False
+
+
 class Ctx:
     """Per-run reconciliation context holding config, resolved secrets, events, and persisted state."""
 
-    def __init__(self, cfg, dry):
-        self.cfg, self.dry = cfg, dry
+    def __init__(self, cfg, dry, force=False):
+        self.cfg, self.dry, self.force = cfg, dry, force
         self.secrets = {}  # ref -> value (this run only)
         self._vaults, self._items = {}, {}
         self.log_lines = []
         self.ui_changed = False
         self.connect_ok = True
         self.live = None            # cached docker/host inventory for preflight (invalidated after deploys)
+        self.app_cache = None       # prefetched {app_name: {state, custom_app, config, ...}} from batch app.query
+        self.compiled = None        # compiled cross-app outputs (envoy, gatus, east_west, defaults)
         self.shared_nets = {}       # name -> networks.yaml spec
         self.events = []            # (kind, app) for metrics: deploy, deploy_failure, rollback, rollback_failure, ...
         self.drift = {}             # app -> True/False
+        self.suspended = {}         # app -> True/False
+        self.circuit_open = {}      # app -> True/False
         self.state = {}             # persisted reconciler state (applied fingerprints etc.)
         self.public_tokens = set()  # app directory names (public in git): never treated as secret values
 
@@ -51,26 +66,45 @@ class Ctx:
     def event(self, kind, app):
         self.events.append((kind, app))
 
-    def _connect(self, path):
+    def _connect_one(self, base_url, path):
         req = rt.urllib.request.Request(
-            self.cfg["connect_url"].rstrip("/") + path,
+            base_url.rstrip("/") + path,
             headers={"Authorization": f"Bearer {self.cfg['connect_token']}"},
         )
-        try:
-            with rt.urllib.request.urlopen(req, timeout=20) as r:
-                return json.load(r)
-        except urllib.error.HTTPError as e:
-            if e.code >= 500:
+        with rt.urllib.request.urlopen(req, timeout=20) as r:
+            return json.load(r)
+
+    def _connect(self, path):
+        urls = [self.cfg["connect_url"]]
+        fb = self.cfg.get("connect_fallback_url")
+        if fb and fb not in urls:
+            urls.append(fb)
+        last_err = None
+        for idx, base_url in enumerate(urls):
+            try:
+                return self._connect_one(base_url, path)
+            except urllib.error.HTTPError as e:
+                if e.code >= 500:
+                    last_err = rt.ConnectUnavailableError(f"HTTP {e.code} from 1Password Connect")
+                    if idx + 1 < len(urls):
+                        continue
+                    self.connect_ok = False
+                    raise last_err from e
+                raise
+            except (urllib.error.URLError, OSError) as e:
+                last_err = rt.ConnectUnavailableError(f"1Password Connect unreachable: {e}")
+                if idx + 1 < len(urls):
+                    continue
                 self.connect_ok = False
-                raise rt.ConnectUnavailableError(f"HTTP {e.code} from 1Password Connect") from e
-            raise
-        except (urllib.error.URLError, OSError) as e:
-            self.connect_ok = False
-            raise rt.ConnectUnavailableError(f"1Password Connect unreachable: {e}") from e
+                raise last_err from e
+        self.connect_ok = False
+        raise last_err
 
     def resolve(self, ref):
         if ref in self.secrets:
             return self.secrets[ref]
+        if not self.connect_ok:
+            raise rt.ConnectUnavailableError("1Password Connect already marked unavailable in this run")
         parts = ref[len("op://"):].split("/")
         if len(parts) not in (3, 4):
             raise ValueError(f"bad reference {ref}")

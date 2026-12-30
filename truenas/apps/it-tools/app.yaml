@@ -7,3 +7,8 @@ ui:
   description: Handy developer/IT utilities (stateless)
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/it-tools.png
   home: https://it-tools.tech
+ingress:
+  host: it-tools
+  port: 8080
+  auth: pocket-id
+  health_check: /

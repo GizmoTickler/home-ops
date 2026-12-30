@@ -7,3 +7,10 @@ ui:
   description: Subtitle manager for Sonarr/Radarr
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/bazarr.png
   home: https://www.bazarr.media
+ingress:
+  host: bazarr
+  port: 6767
+  auth: pocket-id
+  health_check: /api/system/ping
+east_west:
+- media_cluster

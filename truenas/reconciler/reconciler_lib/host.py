@@ -1,6 +1,6 @@
-"""Coalescing trigger file handling, host script syncing (`truenas/host/`), and app retirement."""
+"""Coalescing trigger file handling, host script syncing (`truenas/host/`), east-west policy, and app retirement."""
 
-import os, stat
+import json, os, stat
 import yaml
 
 from . import runtime as rt
@@ -61,11 +61,40 @@ def consume_trigger(path):
         os.close(dfd)
 
 
+def east_west_policy_path(ctx):
+    sd = (getattr(ctx, "cfg", None) or {}).get("state_dir")
+    return os.path.join(sd, "east-west-policy.json") if sd else None
+
+
+def write_east_west_policy(ctx):
+    """Persist compiled East-West policy JSON to state_dir so apps-east-west-nft.py stays pure stdlib."""
+    comp = getattr(ctx, "compiled", None)
+    policy = comp.get("east_west_policy") if isinstance(comp, dict) else None
+    pfile = east_west_policy_path(ctx)
+    if not policy or not pfile or getattr(ctx, "dry", False):
+        return
+    sd = os.path.dirname(pfile)
+    if not os.path.isdir(sd):
+        return
+    want = json.dumps(policy, sort_keys=True)
+    try:
+        cur = rt.read_file(pfile)
+    except RuntimeError:
+        cur = None
+    if cur != want:
+        rt.atomic_json(pfile, policy)
+
+
 def sync_apps_east_west(ctx):
     """Re-apply apps bridge East-West nftables policy when the host helper is installed."""
     if ctx.dry or not os.path.isfile(rt.APPS_EAST_WEST_SCRIPT):
         return True
-    r = rt.sh(["/usr/bin/python3", rt.APPS_EAST_WEST_SCRIPT, "--apply"], timeout=30)
+    write_east_west_policy(ctx)
+    cmd = ["/usr/bin/python3", rt.APPS_EAST_WEST_SCRIPT, "--apply"]
+    pfile = east_west_policy_path(ctx)
+    if pfile and os.path.isfile(pfile):
+        cmd += ["--policy", pfile]
+    r = rt.sh(cmd, timeout=30)
     if r.returncode != 0:
         ctx.log(f"apps-east-west: FAILED: {r.stderr.strip()[-300:]}")
         return False
@@ -127,13 +156,17 @@ def reconcile_retired(checkout, ctx):
     names = [str(x) for x in (doc.get("retired") or [])]
     if not names:
         return True
-    live = {x["name"]: x for x in rt.midclt("app.query")}
+    if ctx.app_cache is not None:
+        live = ctx.app_cache
+    else:
+        live = {x["name"]: x for x in rt.midclt("app.query")}
     ok = True
     for rname in names:
         if rname not in live:
             if not ctx.dry:
                 (ctx.state.get("applied") or {}).pop(rname, None)
                 (ctx.state.get("pending_redeploy") or {}).pop(rname, None)
+                (ctx.state.get("failed_deploys") or {}).pop(rname, None)
             continue
         if not live[rname].get("custom_app"):
             ctx.log(f"{rname}: listed in retired.yaml as a CATALOG app -- refusing auto-delete")
@@ -144,8 +177,10 @@ def reconcile_retired(checkout, ctx):
             continue
         try:
             rt.midclt("app.delete", rname, job=True)
+            rt.invalidate_app_cache(ctx, rname)
             (ctx.state.get("applied") or {}).pop(rname, None)
             (ctx.state.get("pending_redeploy") or {}).pop(rname, None)
+            (ctx.state.get("failed_deploys") or {}).pop(rname, None)
             imgs = rt.sh(["docker", "images", "--format", "{{.Repository}}:{{.Tag}}", f"ix-rollback/{rname}/*"], timeout=30)
             for tag in imgs.stdout.splitlines():
                 if tag.strip():

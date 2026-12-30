@@ -7,3 +7,27 @@ ui:
   description: Workflow automation (editor n8n.<domain> internal; webhooks n8n-webhook.<domain> via the tunnel)
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/n8n.png
   home: https://n8n.io
+ingress:
+- name: n8n
+  host: n8n
+  port: 8080
+- name: n8n_webhook_internal
+  host: n8n-webhook
+  cluster: n8n
+  extra_routes:
+  - match:
+      path_separated_prefix: /webhook
+    route:
+      cluster: n8n
+      timeout: 0s
+  - match:
+      path_separated_prefix: /form
+    route:
+      cluster: n8n
+      timeout: 0s
+  default_route:
+    direct_response:
+      status: 404
+  gatus:
+    name: n8n webhooks
+    path: /webhook

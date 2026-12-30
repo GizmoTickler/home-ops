@@ -172,29 +172,41 @@ def write_launcher_metrics(cfg, fallback_active, last_good_commit=""):
 
 
 def run_supervised(entry, forward_args):
-    """Run candidate reconciler and verify completion nonce; returns (exit_code, clean_bool)."""
+    """Run candidate reconciler, capture stderr tail, and verify completion nonce.
+    Returns (exit_code, clean_bool, stderr_tail)."""
     if not os.path.isfile(entry):
-        return 127, False
+        return 127, False, f"entry not found: {entry}"
     nonce = secrets.token_hex(16)
     fd, nfile = tempfile.mkstemp(prefix=".apps-gitops-nonce-")
     os.close(fd)
     os.chmod(nfile, 0o600)
+    efd, efile = tempfile.mkstemp(prefix=".apps-gitops-stderr-")
+    os.chmod(efile, 0o600)
     env = dict(os.environ)
     env["RECONCILE_NONCE_FILE"] = nfile
     env["RECONCILE_RUN_NONCE"] = nonce
     try:
-        p = subprocess.run([sys.executable, entry, *forward_args], env=env)
+        with os.fdopen(efd, "w+") as ef:
+            p = subprocess.run([sys.executable, entry, *forward_args], env=env, stderr=ef)
+            ef.flush()
+            ef.seek(0)
+            err_text = ef.read()
+        if err_text:
+            sys.stderr.write(err_text)
+            sys.stderr.flush()
         try:
             with open(nfile) as f:
                 got = f.read().strip()
         except OSError:
             got = ""
-        return p.returncode, (got == nonce)
+        tail = "\n".join(err_text.splitlines()[-40:])
+        return p.returncode, (got == nonce), tail
     finally:
-        try:
-            os.unlink(nfile)
-        except FileNotFoundError:
-            pass
+        for tmp_p in (nfile, efile):
+            try:
+                os.unlink(tmp_p)
+            except FileNotFoundError:
+                pass
 
 
 def _resolve_connect_token(cfg, ref):
@@ -327,7 +339,7 @@ def main(argv=None):
     checkout = cfg.get("checkout", "")
     entry = os.path.join(checkout, "truenas", "reconciler", "reconcile.py")
 
-    rc, clean = run_supervised(entry, forward_args)
+    rc, clean, err_tail = run_supervised(entry, forward_args)
     if clean:
         lkg_meta = _read_lkg_meta(state_dir)
         if not known.dry_run:
@@ -337,6 +349,9 @@ def main(argv=None):
         return rc
 
     _log_line(state_dir, f"CRITICAL: candidate reconciler crashed (rc={rc})")
+    if err_tail:
+        for eln in err_tail.splitlines():
+            _log_line(state_dir, f"launcher: stderr: {eln}")
 
     if not known.dry_run and not known.no_pull:
         healed = emergency_self_heal(cfg, state_dir, no_ci_gate=known.no_ci_gate)
@@ -345,13 +360,16 @@ def main(argv=None):
             if "--no-pull" not in retry_args:
                 retry_args.append("--no-pull")
             retry_args = [x for x in retry_args if x != "--from-trigger"]
-            rc2, clean2 = run_supervised(entry, retry_args)
+            rc2, clean2, err_tail2 = run_supervised(entry, retry_args)
             if clean2:
                 lkg_meta = _read_lkg_meta(state_dir)
                 if rc2 == 0 and not known.app:
                     lkg_meta = promote_last_good(checkout, state_dir)
                 write_launcher_metrics(cfg, fallback_active=False, last_good_commit=lkg_meta.get("commit", ""))
                 return rc2
+            if err_tail2:
+                for eln in err_tail2.splitlines():
+                    _log_line(state_dir, f"launcher: self-heal stderr: {eln}")
 
     lkg_meta = _read_lkg_meta(state_dir)
     lkg_entry = os.path.join(state_dir, "last-good-reconciler", "reconcile.py")

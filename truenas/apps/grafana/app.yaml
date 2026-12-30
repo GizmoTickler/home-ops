@@ -1,9 +1,16 @@
 # Reconciled by truenas/reconciler/reconcile.py (see truenas/README.md).
 dirs:
-  - {path: /mnt/flashstor/apps/grafana-config, owner: "0:1000", mode: "0755"}
-  - {path: /mnt/flashstor/apps/grafana-config/datasources, owner: "0:1000", mode: "0755"}
+- path: /mnt/flashstor/apps/grafana-config
+  owner: 0:1000
+  mode: '0755'
+- path: /mnt/flashstor/apps/grafana-config/datasources
+  owner: 0:1000
+  mode: '0755'
 files:
-  - {template: datasources.yaml, dest: /mnt/flashstor/apps/grafana-config/datasources/datasources.yaml, owner: "0:1000", mode: "0640"}
+- template: datasources.yaml
+  dest: /mnt/flashstor/apps/grafana-config/datasources/datasources.yaml
+  owner: 0:1000
+  mode: '0640'
 health:
   http: http://127.0.0.1:3000/api/health
   netns: grafana
@@ -35,6 +42,12 @@ dashboards:
     xtkCtBkiz.json: observability
 ui:
   title: Grafana
-  description: "Dashboards over nas01 VictoriaMetrics (Pocket ID login)"
+  description: Dashboards over nas01 VictoriaMetrics (Pocket ID login)
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/grafana.png
   home: https://grafana.com
+ingress:
+  host: grafana
+  port: 3000
+  gatus:
+    group: Monitoring
+    path: /api/health

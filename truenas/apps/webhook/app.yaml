@@ -67,3 +67,30 @@ ui:
   description: Notification hooks (Seerr/Radarr/Sonarr -> Pushover, Sonarr helpers, ntopng -> Alertmanager)
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/webhook.png
   home: https://github.com/adnanh/webhook
+ingress:
+  host: webhook
+  port: 80
+  extra_routes:
+  - match:
+      path_separated_prefix: /hooks/ntopng-alertmanager
+    route:
+      cluster: webhook
+      timeout: 0s
+    typed_per_filter_config:
+      envoy.filters.http.rbac:
+        '@type': type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBACPerRoute
+        rbac:
+          rules:
+            action: ALLOW
+            policies:
+              ntopng:
+                permissions:
+                - any: true
+                principals:
+                - direct_remote_ip:
+                    address_prefix: 192.168.120.9
+                    prefix_len: 32
+  gatus:
+    name: webhook
+east_west:
+- media_cluster

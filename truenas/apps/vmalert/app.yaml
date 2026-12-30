@@ -1,18 +1,31 @@
 # Reconciled by truenas/reconciler/reconcile.py (see truenas/README.md).
 dirs:
-  - {path: /mnt/flashstor/apps/vmalert-config, owner: "0:0", mode: "0755"}
+- path: /mnt/flashstor/apps/vmalert-config
+  owner: 0:0
+  mode: '0755'
 files:
-  - {template: rules.yaml.tmpl, dest: /mnt/flashstor/apps/vmalert-config/rules.yaml, owner: "0:0", mode: "0644"}
+- template: rules.yaml.tmpl
+  dest: /mnt/flashstor/apps/vmalert-config/rules.yaml
+  owner: 0:0
+  mode: '0644'
 health:
   http: http://127.0.0.1:8880/health
   netns: vmalert
-  expect: "OK"
+  expect: OK
 ui:
   title: vmalert
-  description: "Alerting/recording rules for nas01 VictoriaMetrics"
+  description: Alerting/recording rules for nas01 VictoriaMetrics
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/victoriametrics.png
   home: https://docs.victoriametrics.com/vmalert/
 validate:
   service: vmalert
   entrypoint: /vmalert-prod
-  args: ["-rule=/etc/vmalert/rules.yaml", "-dryRun"]
+  args:
+  - -rule=/etc/vmalert/rules.yaml
+  - -dryRun
+reload:
+  http_post: http://127.0.0.1:8880/-/reload
+gatus:
+  name: vmalert
+  group: Monitoring
+  url: http://vmalert:8880/health

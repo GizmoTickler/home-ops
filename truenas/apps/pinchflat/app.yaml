@@ -7,3 +7,8 @@ ui:
   description: YouTube downloader
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/pinchflat.png
   home: https://github.com/kieraneglin/pinchflat
+ingress:
+  host: pinchflat
+  port: 80
+  auth: pocket-id
+  health_check: /healthcheck

@@ -7,3 +7,8 @@ ui:
   description: Shell history sync server
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/atuin.png
   home: https://atuin.sh
+ingress:
+  host: atuin
+  extra_hosts:
+  - sh
+  port: 80

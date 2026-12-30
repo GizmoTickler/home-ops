@@ -7,3 +7,10 @@ ui:
   description: Movie manager
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/radarr.png
   home: https://radarr.video
+ingress:
+  host: radarr
+  port: 80
+  auth: pocket-id
+  health_check: /ping
+east_west:
+- media_cluster

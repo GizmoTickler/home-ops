@@ -1,14 +1,34 @@
 # Reconciled by truenas/reconciler/reconcile.py (see truenas/README.md).
 dirs:
-  - {path: /mnt/flashstor/apps/alertmanager-config, owner: "0:1000", mode: "0750"}
+- path: /mnt/flashstor/apps/alertmanager-config
+  owner: 0:1000
+  mode: '0750'
 files:
-  - {template: alertmanager.yml.tmpl, dest: /mnt/flashstor/apps/alertmanager-config/alertmanager.yml, owner: "0:1000", mode: "0640"}
+- template: alertmanager.yml.tmpl
+  dest: /mnt/flashstor/apps/alertmanager-config/alertmanager.yml
+  owner: 0:1000
+  mode: '0640'
 health:
   http: http://127.0.0.1:9093/-/healthy
   netns: alertmanager
-  expect: "OK"
+  expect: OK
 ui:
   title: Alertmanager
-  description: "Alert routing -> Pushover + Watchdog heartbeat"
+  description: Alert routing -> Pushover + Watchdog heartbeat
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/alertmanager.png
   home: https://prometheus.io/docs/alerting/latest/alertmanager/
+reload:
+  http_post: http://127.0.0.1:9093/-/reload
+ingress:
+  host: alertmanager
+  port: 9093
+  auth:
+    provider: pocket-id
+    client_id: vmauth
+    secret_name: oidc_vmauth
+    secret_ref: op://Infrastructure/vmauth/OIDC_CLIENT_SECRET
+  gatus: false
+gatus:
+  name: Alertmanager
+  group: Monitoring
+  url: http://alertmanager:9093/-/healthy

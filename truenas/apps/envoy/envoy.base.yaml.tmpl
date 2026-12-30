@@ -1,0 +1,360 @@
+# Base Envoy static configuration for nas01 ingress (truenas/apps/envoy).
+# App virtual hosts, OAuth2 filters, OIDC secrets, and clusters are compiled dynamically from
+# truenas/apps/*/app.yaml (`ingress:`) by truenas/reconciler/reconciler_lib/compile.py.
+# Non-standard listeners (http_redirect, https_external, metrics, alertmanager_ingest), the
+# signout_pill Lua filter, and non-app clusters live here.
+admin:
+  address:
+    socket_address:
+      address: 127.0.0.1
+      port_value: 9901
+static_resources:
+  secrets:
+  - name: oauth2_hmac
+    generic_secret:
+      secret:
+        inline_string: '{{ op://Infrastructure/oauth2-proxy-cookie-secret/password }}'
+  listeners:
+  - name: http_redirect
+    address:
+      socket_address:
+        address: 0.0.0.0
+        port_value: 80
+    filter_chains:
+    - filters:
+      - name: envoy.filters.network.http_connection_manager
+        typed_config:
+          '@type': type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: http_80
+          route_config:
+            name: http_redirect
+            virtual_hosts:
+            - name: redirect_all
+              domains:
+              - '*'
+              routes:
+              - match:
+                  prefix: /
+                redirect:
+                  https_redirect: true
+          http_filters:
+          - name: envoy.filters.http.router
+            typed_config:
+              '@type': type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+  - name: https_internal
+    address:
+      socket_address:
+        address: 0.0.0.0
+        port_value: 443
+    filter_chains:
+    - transport_socket: &id001
+        name: envoy.transport_sockets.tls
+        typed_config:
+          '@type': type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+          common_tls_context:
+            alpn_protocols:
+            - h2
+            - http/1.1
+            tls_certificates:
+            - certificate_chain:
+                filename: /certs/certificates/{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}.crt
+              private_key:
+                filename: /certs/certificates/{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}.key
+              watched_directory:
+                path: /certs/certificates
+      filters:
+      - name: envoy.filters.network.http_connection_manager
+        typed_config:
+          '@type': type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: https_internal
+          use_remote_address: true
+          upgrade_configs:
+          - upgrade_type: websocket
+          stream_idle_timeout: 3600s
+          normalize_path: true
+          merge_slashes: true
+          common_http_protocol_options:
+            idle_timeout: 3600s
+          early_header_mutation_extensions: &id002
+          - name: envoy.http.early_header_mutation.header_mutation
+            typed_config:
+              '@type': type.googleapis.com/envoy.extensions.http.early_header_mutation.header_mutation.v3.HeaderMutation
+              mutations:
+              - append:
+                  header:
+                    key: X-Forwarded-Proto
+                    value: https
+                  append_action: OVERWRITE_IF_EXISTS_OR_ADD
+              - append:
+                  header:
+                    key: X-Real-IP
+                    value: '%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%'
+                  append_action: OVERWRITE_IF_EXISTS_OR_ADD
+          route_config:
+            name: internal_routes
+            virtual_hosts:
+            - name: envoy_test
+              domains:
+              - envoy-test.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
+              - caddy-test.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
+              routes:
+              - match:
+                  prefix: /
+                direct_response:
+                  status: 200
+                  body:
+                    inline_string: 'envoy on nas01: ok'
+          http_filters:
+          - name: envoy.filters.http.rbac
+            typed_config:
+              '@type': type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBAC
+          - name: envoy.filters.http.lua
+            typed_config:
+              '@type': type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
+              default_source_code:
+                inline_string: ''
+              source_codes:
+                signout_pill:
+                  inline_string: "local PILL = '<style>#achva-sso-out{position:fixed;right:14px;bottom:14px;z-index:2147483647;display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:999px;background:rgba(15,23,42,.78);color:#f8fafc;border:1px\
+                    \ solid rgba(255,255,255,.18);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);font:500 12px/1 -apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,sans-serif;text-decoration:none;opacity:.55;box-shadow:0\
+                    \ 4px 14px rgba(0,0,0,.3);transition:opacity .18s,transform .18s,border-color .18s}#achva-sso-out:hover,#achva-sso-out:focus-visible{opacity:1;border-color:rgba(255,255,255,.42);transform:translateY(-1px);color:#fff}@media\
+                    \ print{#achva-sso-out{display:none}}</style><a id=\"achva-sso-out\" href=\"/oauth2/logout\" title=\"Sign out of AchVa SSO\"><svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" fill=\"\
+                    none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4\"/><polyline\
+                    \ points=\"16 17 21 12 16 7\"/><line x1=\"21\" y1=\"12\" x2=\"9\" y2=\"12\"/></svg><span>Sign out</span></a>'\nfunction envoy_on_request(request_handle)\n  local h = request_handle:headers()\n\
+                    \  if h:get(\":method\") ~= \"GET\" then return end\n  if h:get(\"upgrade\") ~= nil then return end\n  local accept = string.lower(h:get(\"accept\") or \"\")\n  if not string.find(accept,\
+                    \ \"text/html\", 1, true) then return end\n  local host = string.lower(h:get(\":authority\") or \"\")\n  if string.find(host, \"^status%.\") and not string.find(h:get(\"cookie\") or\
+                    \ \"\", \"gatus_session=\", 1, true) then return end\n  h:remove(\"accept-encoding\")\n  h:remove(\"if-none-match\")\n  h:remove(\"if-modified-since\")\n  request_handle:streamInfo():dynamicMetadata():set(\"\
+                    achva.signout_pill\", \"inject\", true)\nend\nfunction envoy_on_response(response_handle)\n  local meta = response_handle:streamInfo():dynamicMetadata():get(\"achva.signout_pill\")\n\
+                    \  if not meta or not meta[\"inject\"] then return end\n  local h = response_handle:headers()\n  if h:get(\":status\") ~= \"200\" then return end\n  local ct = string.lower(h:get(\"\
+                    content-type\") or \"\")\n  if not string.find(ct, \"text/html\", 1, true) then return end\n  local enc = string.lower(h:get(\"content-encoding\") or \"\")\n  if enc ~= \"\" and enc\
+                    \ ~= \"identity\" then return end\n  local cl = tonumber(h:get(\"content-length\") or \"\")\n  if cl and cl > 524288 then return end\n  h:remove(\"etag\")\n  local body = response_handle:body()\n\
+                    \  if not body then return end\n  local len = body:length()\n  if len == 0 or len > 524288 then return end\n  local raw = body:getBytes(0, len)\n  local lower = string.lower(raw)\n \
+                    \ local pos, s = nil, 1\n  while true do\n    local i = string.find(lower, \"</body>\", s, true)\n    if not i then break end\n    pos = i\n    s = i + 7\n  end\n  if not pos then return\
+                    \ end\n  local out = string.sub(raw, 1, pos - 1) .. PILL .. string.sub(raw, pos)\n  body:setBytes(out)\nend\n"
+          - name: envoy.filters.http.router
+            typed_config:
+              '@type': type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+  - name: https_external
+    address:
+      socket_address:
+        address: 172.31.200.254
+        port_value: 8443
+    filter_chains:
+    - transport_socket: *id001
+      filters:
+      - name: envoy.filters.network.http_connection_manager
+        typed_config:
+          '@type': type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: https_external
+          use_remote_address: true
+          upgrade_configs:
+          - upgrade_type: websocket
+          stream_idle_timeout: 3600s
+          normalize_path: true
+          merge_slashes: true
+          common_http_protocol_options:
+            idle_timeout: 3600s
+          early_header_mutation_extensions: *id002
+          route_config:
+            name: external_routes
+            virtual_hosts:
+            - name: gitops_webhook_external
+              domains:
+              - gitops-webhook.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
+              routes:
+              - match:
+                  path: /hooks/truenas-gitops
+                  headers:
+                  - name: :method
+                    string_match:
+                      exact: POST
+                  - name: x-hub-signature-256
+                    string_match:
+                      prefix: sha256=
+                  - name: x-github-event
+                    string_match:
+                      safe_regex:
+                        regex: ^(ping|push|check_run)$
+                route:
+                  cluster: webhook
+                  timeout: 10s
+              - match:
+                  prefix: /
+                direct_response:
+                  status: 404
+            - name: n8n_webhook_external
+              domains:
+              - n8n-webhook.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
+              routes:
+              - match:
+                  path_separated_prefix: /webhook
+                route:
+                  cluster: n8n
+                  timeout: 0s
+              - match:
+                  path_separated_prefix: /form
+                route:
+                  cluster: n8n
+                  timeout: 0s
+              - match:
+                  prefix: /
+                direct_response:
+                  status: 404
+            - name: kromgo_external
+              domains:
+              - kromgo.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
+              routes:
+              - match:
+                  prefix: /
+                route:
+                  cluster: kromgo
+                  timeout: 0s
+          http_filters:
+          - name: envoy.filters.http.router
+            typed_config:
+              '@type': type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+  - name: metrics
+    address:
+      socket_address:
+        address: 172.31.201.254
+        port_value: 9180
+    filter_chains:
+    - filters:
+      - name: envoy.filters.network.http_connection_manager
+        typed_config:
+          '@type': type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: metrics
+          route_config:
+            name: metrics_routes
+            virtual_hosts:
+            - name: metrics
+              domains:
+              - '*'
+              routes:
+              - match:
+                  path: /metrics
+                route:
+                  cluster: envoy_admin
+                  prefix_rewrite: /stats/prometheus
+              - match:
+                  path: /cloudflared/metrics
+                route:
+                  cluster: cloudflared_metrics
+                  prefix_rewrite: /metrics
+                  timeout: 10s
+              - match:
+                  path: /autobrr/metrics
+                route:
+                  cluster: autobrr_metrics
+                  prefix_rewrite: /metrics
+                  timeout: 10s
+              - match:
+                  path: /n8n/metrics
+                route:
+                  cluster: n8n
+                  prefix_rewrite: /metrics
+                  timeout: 10s
+              - match:
+                  prefix: /
+                direct_response:
+                  status: 404
+          http_filters:
+          - name: envoy.filters.http.router
+            typed_config:
+              '@type': type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+  - name: alertmanager_ingest
+    address:
+      socket_address:
+        address: 172.31.200.254
+        port_value: 9093
+    filter_chains:
+    - filters:
+      - name: envoy.filters.network.http_connection_manager
+        typed_config:
+          '@type': type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+          stat_prefix: alertmanager_ingest
+          normalize_path: true
+          route_config:
+            name: alertmanager_ingest
+            virtual_hosts:
+            - name: alertmanager_ingest
+              domains:
+              - '*'
+              routes:
+              - match:
+                  path: /api/v2/alerts
+                  headers:
+                  - name: :method
+                    string_match:
+                      exact: POST
+                route:
+                  cluster: alertmanager
+                  timeout: 10s
+              - match:
+                  prefix: /
+                direct_response:
+                  status: 404
+          http_filters:
+          - name: envoy.filters.http.rbac
+            typed_config:
+              '@type': type.googleapis.com/envoy.extensions.filters.http.rbac.v3.RBAC
+              rules:
+                action: ALLOW
+                policies:
+                  webhook:
+                    permissions:
+                    - any: true
+                    principals:
+                    - direct_remote_ip:
+                        address_prefix: 172.31.200.253
+                        prefix_len: 32
+          - name: envoy.filters.http.router
+            typed_config:
+              '@type': type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+  clusters:
+  - name: envoy_admin
+    type: STATIC
+    connect_timeout: 2s
+    load_assignment:
+      cluster_name: envoy_admin
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address:
+              socket_address:
+                address: 127.0.0.1
+                port_value: 9901
+  - name: autobrr_metrics
+    cluster_type:
+      name: envoy.clusters.dns
+      typed_config:
+        '@type': type.googleapis.com/envoy.extensions.clusters.dns.v3.DnsCluster
+        dns_lookup_family: V4_ONLY
+        dns_refresh_rate: 5s
+    connect_timeout: 5s
+    load_assignment:
+      cluster_name: autobrr_metrics
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address:
+              socket_address:
+                address: autobrr
+                port_value: 9094
+  - name: cloudflared_metrics
+    cluster_type:
+      name: envoy.clusters.dns
+      typed_config:
+        '@type': type.googleapis.com/envoy.extensions.clusters.dns.v3.DnsCluster
+        dns_lookup_family: V4_ONLY
+        dns_refresh_rate: 5s
+    connect_timeout: 5s
+    load_assignment:
+      cluster_name: cloudflared_metrics
+      endpoints:
+      - lb_endpoints:
+        - endpoint:
+            address:
+              socket_address:
+                address: cloudflared
+                port_value: 2000

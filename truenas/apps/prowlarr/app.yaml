@@ -7,3 +7,10 @@ ui:
   description: Indexer manager for the *arr apps
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/prowlarr.png
   home: https://prowlarr.com
+ingress:
+  host: prowlarr
+  port: 80
+  auth: pocket-id
+  health_check: /ping
+east_west:
+- media_cluster

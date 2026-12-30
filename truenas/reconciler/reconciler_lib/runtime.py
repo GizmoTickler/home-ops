@@ -20,6 +20,7 @@ CONFIG_DEFAULTS = {
     "branch": "main",
     "metrics_dir": None,
     "trigger_file": None,
+    "connect_fallback_url": None,
     "min_ready_seconds": 0,
     "deploy_timeout": RUN_TIMEOUT,
     "backup_dir": None,
@@ -27,6 +28,7 @@ CONFIG_DEFAULTS = {
     "backup_keep_newest": 5,
     "log_max_bytes": 5_000_000,
     "log_keep": 5,
+    "docker_gc": {"enabled": True, "interval_hours": 24, "image_min_age_days": 7, "prune_volumes": True},
     "preflight": {"enabled": True, "pull_images": True, "probe_lan": True},
     "ci_gate": {"enabled": True, "check_name": "Lint nas01 apps", "api_url": "https://api.github.com",
                 "history_depth": 50, "timeout": 15, "token_ref": None},
@@ -49,6 +51,7 @@ _sleep = time.sleep
 from . import context as _context  # noqa: E402
 from . import middleware as _middleware  # noqa: E402
 from . import files as _files  # noqa: E402
+from . import compile as _compile  # noqa: E402
 from . import preflight as _preflight  # noqa: E402
 from . import grafana as _grafana  # noqa: E402
 from . import deploy as _deploy  # noqa: E402
@@ -59,23 +62,33 @@ from . import cli as _cli  # noqa: E402
 
 ConnectUnavailableError = _context.ConnectUnavailableError
 cfg_get = _context.cfg_get
+obj_has_op_refs = _context.obj_has_op_refs
 Ctx = _context.Ctx
 
 sh = _middleware.sh
 midclt = _middleware.midclt
+prefetch_apps = _middleware.prefetch_apps
+invalidate_app_cache = _middleware.invalidate_app_cache
 app_state = _middleware.app_state
+get_app_and_config = _middleware.get_app_and_config
 ensure_started = _middleware.ensure_started
 container_status = _middleware.container_status
 wait_running = _middleware.wait_running
+container_id = _middleware.container_id
 container_pid = _middleware.container_pid
 container_restarts = _middleware.container_restarts
 _http_probe = _middleware._http_probe
+reload_app = _middleware.reload_app
 healthy = _middleware.healthy
+ensure_datasets = _middleware.ensure_datasets
 load_networks = _middleware.load_networks
 ensure_networks = _middleware.ensure_networks
 deploy_compose = _middleware.deploy_compose
 
 parse_owner = _files.parse_owner
+parse_duration = _files.parse_duration
+apply_compose_defaults = _files.apply_compose_defaults
+load_defaults = _files.load_defaults
 ensure_dir = _files.ensure_dir
 read_file_st = _files.read_file_st
 read_file = _files.read_file
@@ -100,6 +113,12 @@ yaml_dump = _files.yaml_dump
 changed_paths = _files.changed_paths
 load_app = _files.load_app
 
+iter_ingress = _compile.iter_ingress
+compile_envoy = _compile.compile_envoy
+compile_gatus = _compile.compile_gatus
+compile_east_west = _compile.compile_east_west
+compile_checkout = _compile.compile_checkout
+
 Live = _preflight.Live
 _parse_addr = _preflight._parse_addr
 collect_live = _preflight.collect_live
@@ -122,6 +141,7 @@ _grafana_sync = _grafana._grafana_sync
 reconcile_dashboards = _grafana.reconcile_dashboards
 
 pin_rollback_images = _deploy.pin_rollback_images
+active_suspension = _deploy.active_suspension
 reconcile_app = _deploy.reconcile_app
 rollback = _deploy.rollback
 order_apps = _deploy.order_apps
@@ -141,12 +161,15 @@ _trigger_path = _host._trigger_path
 _open_trigger_dir = _host._open_trigger_dir
 trigger_pending = _host.trigger_pending
 consume_trigger = _host.consume_trigger
+east_west_policy_path = _host.east_west_policy_path
+write_east_west_policy = _host.write_east_west_policy
 reconcile_host = _host.reconcile_host
 sync_apps_east_west = _host.sync_apps_east_west
 reconcile_retired = _host.reconcile_retired
 
 secure_state = _housekeeping.secure_state
 prune_backups = _housekeeping.prune_backups
+prune_docker = _housekeeping.prune_docker
 rotate_log = _housekeeping.rotate_log
 append_log = _housekeeping.append_log
 write_runlog = _housekeeping.write_runlog

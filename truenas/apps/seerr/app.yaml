@@ -7,3 +7,15 @@ ui:
   description: Media request manager (Pocket ID forward-auth via oauth2-proxy)
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/overseerr.png
   home: https://docs.seerr.dev
+ingress:
+  host: requests
+  port: 80
+  auth:
+    provider: pocket-id
+    filter_name: seerr
+    client_id: seerr
+  health_check: /api/v1/status
+  gatus:
+    name: Seerr (requests)
+east_west:
+- media_cluster

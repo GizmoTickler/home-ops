@@ -7,3 +7,10 @@ ui:
   description: Book/audiobook manager
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/readarr.png
   home: https://github.com/chaptarr
+ingress:
+  host: chaptarr
+  port: 80
+  auth: pocket-id
+  health_check: /ping
+east_west:
+- media_cluster

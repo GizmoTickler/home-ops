@@ -7,3 +7,8 @@ ui:
   description: Home automation and IoT controller (VLAN 20 L2 presence, SGT 12)
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/home-assistant.png
   home: https://www.home-assistant.io
+ingress:
+  host: home-assistant
+  extra_hosts:
+  - homeassistant
+  port: 8123

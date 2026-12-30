@@ -1,18 +1,30 @@
 # Reconciled by truenas/reconciler/reconcile.py (see truenas/README.md).
 dirs:
-  - {path: /mnt/flashstor/apps/blackbox-exporter-config, owner: "0:0", mode: "0755"}
+- path: /mnt/flashstor/apps/blackbox-exporter-config
+  owner: 0:0
+  mode: '0755'
 files:
-  - {template: blackbox.yml, dest: /mnt/flashstor/apps/blackbox-exporter-config/blackbox.yml, owner: "0:0", mode: "0644"}
-  - {template: zonecore-prober.py, dest: /mnt/flashstor/apps/blackbox-exporter-config/zonecore-prober.py, owner: "0:0", mode: "0555"}
+- template: blackbox.yml
+  dest: /mnt/flashstor/apps/blackbox-exporter-config/blackbox.yml
+  owner: 0:0
+  mode: '0644'
+- template: zonecore-prober.py
+  dest: /mnt/flashstor/apps/blackbox-exporter-config/zonecore-prober.py
+  owner: 0:0
+  mode: '0555'
 health:
   tcp: 127.0.0.1:9115
   netns: blackbox-exporter
 validate:
   service: blackbox-exporter
   entrypoint: /bin/blackbox_exporter
-  args: ["--config.file=/etc/blackbox/blackbox.yml", "--config.check"]
+  args:
+  - --config.file=/etc/blackbox/blackbox.yml
+  - --config.check
 ui:
   title: Blackbox exporter
-  description: "ICMP/TCP/HTTP/DNS probes (devices, DNS, internet RTT, Envoy certificate expiry)"
+  description: ICMP/TCP/HTTP/DNS probes (devices, DNS, internet RTT, Envoy certificate expiry)
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/prometheus.png
   home: https://github.com/prometheus/blackbox_exporter
+reload:
+  http_post: http://127.0.0.1:9115/-/reload

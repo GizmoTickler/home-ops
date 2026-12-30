@@ -1,6 +1,6 @@
-"""CLI entrypoint, tree digest self-exec check, supervised nonce emission, and coalescing pass loop."""
+"""CLI entrypoint, tree digest self-exec check, suspend/resume/status/gc modes, and coalescing pass loop."""
 
-import argparse, fcntl, hashlib, json, os, re, subprocess, sys
+import argparse, fcntl, hashlib, json, os, re, subprocess, sys, time
 
 from . import runtime as rt
 
@@ -42,28 +42,95 @@ def _write_supervised_nonce():
         pass
 
 
+def _handle_status(cfg):
+    """Print JSON summary of persisted reconciler state and live TrueNAS app states."""
+    sd = cfg["state_dir"]
+    state = rt.load_json(os.path.join(sd, "state.json"), {})
+    gstate = rt.load_json(os.path.join(sd, "ci-gate.json"), {})
+    lkg = rt.load_json(os.path.join(sd, "last-good-reconciler", "meta.json"), {})
+    live_apps = {}
+    try:
+        for row in rt.midclt("app.query"):
+            live_apps[row["name"]] = {
+                "state": row.get("state"),
+                "custom_app": bool(row.get("custom_app")),
+                "version": row.get("human_version") or row.get("version") or "",
+            }
+    except Exception as e:  # noqa: BLE001
+        live_apps["_error"] = str(e)
+    now = rt._now()
+    active_susp = {}
+    for app_name, entry in (state.get("suspended") or {}).items():
+        until = (entry or {}).get("until")
+        if until is None or now < float(until):
+            active_susp[app_name] = entry
+    out = {
+        "converged_commit": state.get("converged_commit", ""),
+        "deployed_commit": gstate.get("deployed", ""),
+        "last_good_reconciler": lkg.get("commit", ""),
+        "consecutive_failed_runs": (state.get("metrics") or {}).get("consecutive_failed_runs", 0),
+        "last_docker_gc": state.get("last_docker_gc"),
+        "suspended": active_susp,
+        "failed_deploys": state.get("failed_deploys") or {},
+        "rollback_failed": (state.get("metrics") or {}).get("rollback_failed") or {},
+        "applied_apps": sorted((state.get("applied") or {}).keys()),
+        "live_apps": live_apps,
+    }
+    print(json.dumps(out, indent=2, sort_keys=True))
+    return 0
+
+
+def _collect_desired_images(root, apps):
+    imgs = set()
+    for n in apps:
+        try:
+            src, _ = rt.load_app(os.path.join(root, n))
+            imgs.update(rt.images(src))
+        except Exception:  # noqa: BLE001
+            pass
+    return imgs
+
+
 def _main_inner(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default=rt.DEFAULT_CONFIG)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--checkout", default=None, help="override checkout dir (only allowed with --dry-run --no-pull)")
     ap.add_argument("--app", action="append")
     ap.add_argument("--no-pull", action="store_true")
     ap.add_argument("--no-ci-gate", action="store_true", help="emergency: deploy the branch tip without CI check")
+    ap.add_argument("--force", action="store_true", help="bypass failed-revision rollback circuit breaker")
+    ap.add_argument("--suspend", metavar="APP", help="temporarily pause reconciliation for APP and exit")
+    ap.add_argument("--for", dest="suspend_for", default="2h",
+                    help="duration for --suspend (e.g. 30m, 2h, 1d, or indefinite; default 2h)")
+    ap.add_argument("--reason", default="manual pause", help="reason recorded for --suspend")
+    ap.add_argument("--resume", metavar="APP", help="resume a suspended APP and exit")
+    ap.add_argument("--gc", action="store_true", help="run Docker image/volume garbage collection now")
+    ap.add_argument("--status", action="store_true", help="print JSON status summary and exit")
     ap.add_argument("--wait-lock", type=int, default=None, help="seconds to wait for .lock (default 0, or 300 with --app)")
     ap.add_argument("--if-locked", choices=("skip", "fail"), default=None,
                     help="action on lock timeout (default skip, or fail with --app)")
     ap.add_argument("--trigger-file", default=None, help="coalesced webhook trigger file path")
     ap.add_argument("--from-trigger", action="store_true", help="exit 0 immediately if poke already consumed under lock")
     a = ap.parse_args(argv)
-    t0 = rt._now()
     with open(a.config) as f:
         cfg = json.load(f)
+
+    if a.checkout:
+        if not (a.dry_run and a.no_pull):
+            print("--checkout is only allowed with --dry-run --no-pull", file=sys.stderr)
+            return 2
+        cfg = {**cfg, "checkout": os.path.abspath(a.checkout)}
+    if a.status:
+        return _handle_status(cfg)
+
     sd = cfg["state_dir"]
     os.makedirs(sd, mode=0o700, exist_ok=True)
     lfd = os.open(os.path.join(sd, ".lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     lockf = os.fdopen(lfd, "r+")
-    wait_s = a.wait_lock if a.wait_lock is not None else (300 if a.app else 0)
-    on_locked = a.if_locked or ("fail" if a.app else "skip")
+    interactive = bool(a.app or a.suspend or a.resume or a.gc)
+    wait_s = a.wait_lock if a.wait_lock is not None else (300 if interactive else 0)
+    on_locked = a.if_locked or ("fail" if interactive else "skip")
     lock_deadline = rt._now() + max(0, wait_s)
     while True:
         try:
@@ -76,6 +143,27 @@ def _main_inner(argv=None):
                 return rt.EX_TEMPFAIL if on_locked == "fail" else 0
             rt._sleep(1)
 
+    if a.suspend or a.resume:
+        ctx = rt.Ctx(cfg, a.dry_run)
+        ctx.state = rt.load_json(os.path.join(sd, "state.json"), {})
+        susp = ctx.state.setdefault("suspended", {})
+        if a.suspend:
+            dur = rt.parse_duration(a.suspend_for)
+            until = int(rt._now() + dur) if dur is not None else None
+            susp[a.suspend] = {"until": until, "reason": a.reason, "at": int(rt._now())}
+            until_s = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(until)) if until is not None else "indefinite"
+            ctx.log(f"{a.suspend}: suspended ({a.reason}, until {until_s})")
+        if a.resume:
+            existed = susp.pop(a.resume, None) is not None
+            (ctx.state.get("failed_deploys") or {}).pop(a.resume, None)
+            ctx.log(f"{a.resume}: {'resumed' if existed else 'was not suspended (cleared any circuit breaker)'}")
+        if not a.dry_run:
+            rt.atomic_json(os.path.join(sd, "state.json"), ctx.state)
+            rt.write_runlog(cfg, ctx)
+        lockf.close()
+        return 0
+
+    t0 = rt._now()  # measured AFTER lock acquisition so wait time never inflates run_duration_seconds
     tpath = rt._trigger_path(cfg, a.trigger_file)
     reexec_env = os.environ.get("RECONCILE_GATE_INFO")
     from_self_exec = reexec_env is not None
@@ -89,11 +177,24 @@ def _main_inner(argv=None):
             lockf.close()
             return 0
 
-    ctx = rt.Ctx(cfg, a.dry_run)
+    ctx = rt.Ctx(cfg, a.dry_run, force=a.force)
     if not a.dry_run:
         os.fchmod(lfd, 0o600)
     rt.secure_state(cfg, ctx)
     ctx.state = rt.load_json(os.path.join(sd, "state.json"), {})
+
+    if a.gc and not a.app:
+        # Standalone --gc run when requested without explicit reconcile pass? Keep simple: run GC directly & exit.
+        co_apps_root = os.path.join(cfg["checkout"], "truenas", "apps")
+        all_apps = sorted(d for d in os.listdir(co_apps_root)
+                          if os.path.isfile(os.path.join(co_apps_root, d, "compose.yaml"))) if os.path.isdir(co_apps_root) else []
+        rt.prune_docker(cfg, ctx, desired_images=_collect_desired_images(co_apps_root, all_apps), force=True)
+        if not a.dry_run:
+            rt.atomic_json(os.path.join(sd, "state.json"), ctx.state)
+            rt.write_runlog(cfg, ctx)
+        lockf.close()
+        return 0
+
     me = os.path.realpath(rt.__file__)
     reconciler_dir = os.path.dirname(me)
     before_digest = reconciler_tree_digest(reconciler_dir)
@@ -104,9 +205,13 @@ def _main_inner(argv=None):
         pass_t0 = rt._now() if pass_no > 0 else t0
         ctx.events = []
         ctx.drift = {}
+        ctx.suspended = {}
+        ctx.circuit_open = {}
         ctx.ui_changed = False
         ctx.connect_ok = True
         ctx.live = None
+        ctx.app_cache = None
+        ctx.compiled = None
         run_info = {"gate": "nopull", "commit": "", "head": "", "api_ok": True, "connect_ok": True}
         deploy = True
         worktree = None
@@ -143,6 +248,9 @@ def _main_inner(argv=None):
             if a.app:
                 apps = [x for x in apps if x in a.app]
             ctx.public_tokens = set(all_apps)
+            if hasattr(rt, "compile_checkout"):
+                ctx.compiled = rt.compile_checkout(checkout)
+            rt.prefetch_apps(ctx)
             metas = {}
             for n in apps:
                 try:
@@ -170,7 +278,10 @@ def _main_inner(argv=None):
                 if not rt.reconcile_retired(checkout, ctx):
                     results["_retired"] = False
             if not a.app:
-                live_names = {x["name"] for x in rt.midclt("app.query")}
+                if ctx.app_cache is not None:
+                    live_names = set(ctx.app_cache.keys())
+                else:
+                    live_names = {x["name"] for x in rt.midclt("app.query")}
                 for extra in sorted(live_names - set(all_apps)):
                     ctx.log(f"{extra}: on nas01 but NOT in git (unmanaged)")
                     unmanaged += 1
@@ -188,9 +299,16 @@ def _main_inner(argv=None):
                         f"{kept // (1024 * 1024)} MiB kept")
             except Exception as e:  # noqa: BLE001
                 ctx.log(f"backup: retention failed: {e}")
+            if not a.app and not a.dry_run:
+                try:
+                    rt.prune_docker(cfg, ctx, desired_images=_collect_desired_images(root, all_apps), force=a.gc)
+                except Exception as e:  # noqa: BLE001
+                    ctx.log(f"docker-gc: failed: {e}")
             ok_all = all(results.values())
             run_info["duration"] = rt._now() - pass_t0
             run_info["drift"] = ctx.drift
+            run_info["suspended"] = ctx.suspended
+            run_info["circuit_open"] = ctx.circuit_open
             run_info["connect_ok"] = ctx.connect_ok
             if deploy and ok_all and not a.app and not a.dry_run and len(run_info.get("commit", "")) == 40:
                 ctx.state["converged_commit"] = run_info["commit"]
@@ -220,6 +338,7 @@ def _main_inner(argv=None):
             break
         rt.consume_trigger(tpath)
         ctx.log("trigger poked during reconcile -- running coalesced pass")
+    lockf.close()
     return 0 if ok_all else 1
 
 

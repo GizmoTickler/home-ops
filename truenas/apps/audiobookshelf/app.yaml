@@ -7,3 +7,6 @@ ui:
   description: Audiobook and podcast server
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/audiobookshelf.png
   home: https://www.audiobookshelf.org
+ingress:
+  host: audiobookshelf
+  port: 80

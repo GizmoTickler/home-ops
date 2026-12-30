@@ -1,19 +1,142 @@
 # Reconciled by truenas/reconciler/reconcile.py (see truenas/README.md).
 dirs:
-  - {path: /mnt/flashstor/apps/victoria-metrics-config, owner: "0:0", mode: "0755"}
+- path: /mnt/flashstor/apps/victoria-metrics-config
+  owner: 0:0
+  mode: '0755'
 files:
-  - {template: scrape.yaml.tmpl, dest: /mnt/flashstor/apps/victoria-metrics-config/scrape.yaml, owner: "0:0", mode: "0644"}
-  - {template: mgateway1.token.tmpl, dest: /mnt/flashstor/apps/victoria-metrics-config/mgateway1.token, owner: "0:0", mode: "0600"}
-  - {template: zonecore-0.token.tmpl, dest: /mnt/flashstor/apps/victoria-metrics-config/zonecore-0.token, owner: "0:0", mode: "0600"}
-  - {template: zonecore-1.token.tmpl, dest: /mnt/flashstor/apps/victoria-metrics-config/zonecore-1.token, owner: "0:0", mode: "0600"}
-  - {template: aap.password.tmpl, dest: /mnt/flashstor/apps/victoria-metrics-config/aap.password, owner: "0:0", mode: "0600"}
+- template: scrape.yaml.tmpl
+  dest: /mnt/flashstor/apps/victoria-metrics-config/scrape.yaml
+  owner: 0:0
+  mode: '0644'
+- template: mgateway1.token.tmpl
+  dest: /mnt/flashstor/apps/victoria-metrics-config/mgateway1.token
+  owner: 0:0
+  mode: '0600'
+- template: zonecore-0.token.tmpl
+  dest: /mnt/flashstor/apps/victoria-metrics-config/zonecore-0.token
+  owner: 0:0
+  mode: '0600'
+- template: zonecore-1.token.tmpl
+  dest: /mnt/flashstor/apps/victoria-metrics-config/zonecore-1.token
+  owner: 0:0
+  mode: '0600'
+- template: aap.password.tmpl
+  dest: /mnt/flashstor/apps/victoria-metrics-config/aap.password
+  owner: 0:0
+  mode: '0600'
 health:
   http: http://127.0.0.1:8428/health
   netns: victoria-metrics
-  expect: "OK"
-  timeout: 300            # opening the copied 90 d of history takes a while
+  expect: OK
+  timeout: 300
 ui:
   title: VictoriaMetrics
-  description: "Metrics TSDB + scraper (UXG/SC01/DNS/NTP/nas01/pve/AAP targets), 90 d retention"
+  description: Metrics TSDB + scraper (UXG/SC01/DNS/NTP/nas01/pve/AAP targets), 90 d retention
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/victoriametrics.png
   home: https://victoriametrics.com
+reload:
+  http_post: http://127.0.0.1:8428/-/reload
+ingress:
+  host: metrics
+  port: 8428
+  auth:
+    provider: pocket-id
+    client_id: vmauth
+    secret_name: oidc_vmauth
+    secret_ref: op://Infrastructure/vmauth/OIDC_CLIENT_SECRET
+  extra_routes:
+  - match:
+      path_separated_prefix: /api/v1/admin
+    direct_response:
+      status: 403
+      body:
+        inline_string: Forbidden
+  - match:
+      path_separated_prefix: /prometheus/api/v1/admin
+    direct_response:
+      status: 403
+      body:
+        inline_string: Forbidden
+  - match:
+      path_separated_prefix: /influx
+    direct_response:
+      status: 403
+      body:
+        inline_string: Forbidden
+  - match:
+      path_separated_prefix: /datadog
+    direct_response:
+      status: 403
+      body:
+        inline_string: Forbidden
+  - match:
+      path_separated_prefix: /opentelemetry
+    direct_response:
+      status: 403
+      body:
+        inline_string: Forbidden
+  - match:
+      path_separated_prefix: /newrelic
+    direct_response:
+      status: 403
+      body:
+        inline_string: Forbidden
+  - match:
+      path_separated_prefix: /snapshot
+    direct_response:
+      status: 403
+      body:
+        inline_string: Forbidden
+  - match:
+      path_separated_prefix: /internal
+    direct_response:
+      status: 403
+      body:
+        inline_string: Forbidden
+  - match:
+      prefix: /api/v1/import
+    direct_response:
+      status: 403
+      body:
+        inline_string: Forbidden
+  - match:
+      prefix: /prometheus/api/v1/import
+    direct_response:
+      status: 403
+      body:
+        inline_string: Forbidden
+  - match:
+      path: /api/v1/write
+    direct_response:
+      status: 403
+      body:
+        inline_string: Forbidden
+  - match:
+      path: /api/v1/delete_series
+    direct_response:
+      status: 403
+      body:
+        inline_string: Forbidden
+  - match:
+      path: /prometheus/api/v1/write
+    direct_response:
+      status: 403
+      body:
+        inline_string: Forbidden
+  - match:
+      path: /prometheus/api/v1/delete_series
+    direct_response:
+      status: 403
+      body:
+        inline_string: Forbidden
+  - match:
+      path: /write
+    direct_response:
+      status: 403
+      body:
+        inline_string: Forbidden
+  gatus: false
+gatus:
+  name: VictoriaMetrics
+  group: Monitoring
+  url: http://victoria-metrics:8428/health

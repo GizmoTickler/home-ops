@@ -1,12 +1,38 @@
 # Reconciled by truenas/reconciler/reconcile.py (see truenas/README.md).
 files:
-  - {template: config.yaml.tmpl, dest: /mnt/flashstor/apps/gatus-config/config.yaml, owner: "0:1000", mode: "0640"}
-  - {template: endpoints-apps.yaml.tmpl, dest: /mnt/flashstor/apps/gatus-config/endpoints-apps.yaml, owner: "0:1000", mode: "0640"}
+- template: config.yaml.tmpl
+  dest: /mnt/flashstor/apps/gatus-config/config.yaml
+  owner: 0:1000
+  mode: '0640'
+- compiled: gatus_endpoints
+  dest: /mnt/flashstor/apps/gatus-config/endpoints-apps.yaml
+  owner: 0:1000
+  mode: '0640'
 health:
   tcp: 127.0.0.1:80
   netns: gatus
 ui:
   title: Gatus
-  description: "Status page and uptime checks for the network and every web app"
+  description: Status page and uptime checks for the network and every web app
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/gatus.png
   home: https://gatus.io
+ingress:
+  host: status
+  port: 80
+  signout_pill: true
+  extra_routes:
+  - match:
+      path: /oauth2/logout
+    direct_response:
+      status: 302
+    response_headers_to_add:
+    - header:
+        key: set-cookie
+        value: gatus_session=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; Secure
+      append_action: ADD_IF_ABSENT
+    - header:
+        key: location
+        value: https://id.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}/api/oidc/end-session?client_id=gatus&post_logout_redirect_uri=https%%3A%%2F%%2Fstatus.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN
+          }}%%2F
+      append_action: OVERWRITE_IF_EXISTS_OR_ADD
+  gatus: false

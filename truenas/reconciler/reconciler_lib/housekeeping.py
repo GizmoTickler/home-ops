@@ -1,6 +1,6 @@
-"""State directory permissions, backup retention, log rotation, and node-exporter metrics emission."""
+"""State directory permissions, backup retention, Docker image/volume GC, log rotation, and metrics emission."""
 
-import os, stat, tempfile
+import datetime, json, os, stat, tempfile
 
 from . import runtime as rt
 
@@ -72,6 +72,119 @@ def prune_backups(bdir, app_names, days, keep, now, dry, log=lambda m: None):
             else:
                 remaining += size
     return removed, remaining
+
+
+def _parse_docker_ts(ts_str):
+    """Parse Docker ISO-8601 Created timestamp (e.g. '2026-12-01T10:00:00.123456Z') -> epoch seconds."""
+    if not ts_str:
+        return None
+    s = str(ts_str).strip()
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    # Trim nanoseconds to microseconds for Python fromisoformat
+    if "." in s:
+        head, rest = s.split(".", 1)
+        for sep in ("+", "-"):
+            if sep in rest:
+                frac, tz = rest.split(sep, 1)
+                s = f"{head}.{frac[:6]}{sep}{tz}"
+                break
+        else:
+            s = f"{head}.{rest[:6]}"
+    try:
+        return datetime.datetime.fromisoformat(s).timestamp()
+    except ValueError:
+        return None
+
+
+def prune_docker(cfg, ctx, desired_images=None, now=None, force=False):
+    """Safely prune unused Docker images older than `image_min_age_days` (preserving all container images,
+    `ix-rollback/*:prev` pins, and current `desired_images`) plus unused anonymous local volumes.
+    Rate-limited to once per `interval_hours` unless `force=True`. Returns (removed_images, volumes_pruned)."""
+    gc = rt.cfg_get(cfg, "docker_gc")
+    if not gc.get("enabled", True) and not force:
+        return 0, False
+    now = float(now if now is not None else rt._now())
+    last_gc = float((ctx.state or {}).get("last_docker_gc") or 0)
+    interval_s = max(1, int(gc.get("interval_hours", 24))) * 3600
+    if not force and last_gc and (now - last_gc) < interval_s:
+        return 0, False
+
+    min_age_s = max(0, int(gc.get("image_min_age_days", 7))) * 86400
+    cutoff = now - min_age_s
+
+    # 1. Collect image IDs referenced by any container (running or stopped)
+    protected_ids = set()
+    c_ids_r = rt.sh(["docker", "ps", "-aq"], timeout=30)
+    if c_ids_r.returncode != 0:
+        return 0, False
+    c_ids = c_ids_r.stdout.split()
+    if c_ids:
+        ins = rt.sh(["docker", "inspect", "--format", "{{.Image}}", *c_ids], timeout=60)
+        if ins.returncode != 0:
+            return 0, False
+        protected_ids.update(x.strip() for x in ins.stdout.splitlines() if x.strip())
+
+    # 2. Inspect all local images to preserve rollback pins, desired refs, and recent images
+    imgs_r = rt.sh(["docker", "images", "-q", "--no-trunc"], timeout=30)
+    if imgs_r.returncode != 0:
+        return 0, False
+    img_ids = sorted({x.strip() for x in imgs_r.stdout.splitlines() if x.strip()})
+    desired_set = set(desired_images or ())
+    candidates = []
+    if img_ids:
+        ins_r = rt.sh(["docker", "image", "inspect", *img_ids], timeout=60)
+        if ins_r.returncode != 0:
+            return 0, False
+        for img in json.loads(ins_r.stdout or "[]"):
+            iid = img.get("Id") or ""
+            if not iid or iid in protected_ids:
+                continue
+            tags = img.get("RepoTags") or []
+            digests = img.get("RepoDigests") or []
+            if any(t.startswith("ix-rollback/") for t in tags):
+                continue
+            if desired_set and (any(t in desired_set for t in tags) or any(d in desired_set for d in digests)):
+                continue
+            # Also match tag@sha256:digest references against RepoTags + RepoDigests
+            if desired_set:
+                matched = False
+                for want in desired_set:
+                    if "@sha256:" in want:
+                        repo_tag, dig = want.split("@", 1)
+                        repo = repo_tag.rsplit(":", 1)[0]
+                        if f"{repo}@{dig}" in digests or repo_tag in tags:
+                            matched = True
+                            break
+                if matched:
+                    continue
+            created = _parse_docker_ts(img.get("Created"))
+            if created is not None and created >= cutoff:
+                continue
+            candidates.append(iid)
+
+    removed = 0
+    for iid in candidates:
+        if ctx.dry:
+            removed += 1
+            continue
+        r = rt.sh(["docker", "image", "rm", iid], timeout=60)
+        if r.returncode == 0:
+            removed += 1
+
+    vol_pruned = False
+    if gc.get("prune_volumes", True):
+        if ctx.dry:
+            vol_pruned = True
+        else:
+            vr = rt.sh(["docker", "volume", "prune", "-f"], timeout=120)
+            vol_pruned = vr.returncode == 0
+
+    if not ctx.dry:
+        ctx.state["last_docker_gc"] = int(now)
+    ctx.log(f"docker-gc: {removed} unused old image(s) {'would be ' if ctx.dry else ''}removed"
+            + ("; anonymous volumes pruned" if vol_pruned and not ctx.dry else ""))
+    return removed, vol_pruned
 
 
 def rotate_log(logf, max_bytes, keep):
@@ -174,6 +287,14 @@ def render_metrics(results, unmanaged, ok_all, now, mstate, run_info, prev_succe
     drift = run_info.get("drift", {})
     fam("app_drift", "gauge", "1 if the app's live config was changed outside git (detected on the last run).",
         [({"app": a}, 1 if drift.get(a) else 0) for a in sorted(drift)])
+    suspended = run_info.get("suspended", {})
+    if suspended:
+        fam("app_suspended", "gauge", "1 if the app is currently suspended from reconciliation.",
+            [({"app": a}, 1 if suspended.get(a) else 0) for a in sorted(real_results)])
+    circuit_open = run_info.get("circuit_open", {})
+    if circuit_open:
+        fam("app_circuit_open", "gauge", "1 if the app's deploy circuit breaker is open after a failed rollback.",
+            [({"app": a}, 1 if circuit_open.get(a) else 0) for a in sorted(real_results)])
     if "backup_bytes" in run_info:
         fam("backup_bytes", "gauge", "Bytes kept in the reconciler backup dir after retention.",
             [({}, run_info["backup_bytes"])])

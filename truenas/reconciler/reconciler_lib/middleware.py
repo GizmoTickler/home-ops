@@ -1,4 +1,4 @@
-"""Subprocess helpers, TrueNAS middleware (`midclt`), Docker networks, and health probes."""
+"""Subprocess helpers, TrueNAS middleware (`midclt`), Docker networks, datasets, reload hooks, and health probes."""
 
 import json, os, re, socket, ssl, subprocess, sys
 import yaml
@@ -30,9 +30,51 @@ def midclt(*args, payload=None, job=False, timeout=900):
         return out
 
 
+def prefetch_apps(ctx):
+    """Fetch all apps + configs in a single middleware call (~0.6s vs ~30s for 80 serial calls).
+    Returns True if the cache was populated with configs, False if falling back to per-app calls."""
+    try:
+        rows = rt.midclt("app.query", "[]", '{"extra":{"retrieve_config":true}}')
+    except Exception as e:  # noqa: BLE001
+        ctx.log(f"prefetch: app.query retrieve_config failed ({e}); falling back to per-app queries")
+        ctx.app_cache = None
+        return False
+    if not isinstance(rows, list):
+        ctx.app_cache = None
+        return False
+    # Older mocks or non-config responses return rows without 'config'/'state'; only cache when complete
+    if rows and not all(isinstance(r, dict) and "name" in r and "state" in r and "config" in r for r in rows):
+        ctx.app_cache = None
+        return False
+    ctx.app_cache = {r["name"]: r for r in rows}
+    return True
+
+
+def invalidate_app_cache(ctx, name=None):
+    """Invalidate cached app state after a mutating midclt call."""
+    if ctx is None or ctx.app_cache is None:
+        return
+    if name is None:
+        ctx.app_cache = None
+    else:
+        ctx.app_cache.pop(name, None)
+
+
 def app_state(name):
     r = rt.midclt("app.query", json.dumps([["name", "=", name]]))
     return r[0] if r else None
+
+
+def get_app_and_config(name, ctx=None):
+    """Return (app_dict_or_None, live_config_or_None) using batch cache when available."""
+    if ctx is not None and ctx.app_cache is not None:
+        entry = ctx.app_cache.get(name)
+        if entry is None:
+            return None, None
+        return entry, entry.get("config")
+    app = rt.app_state(name)
+    live = rt.midclt("app.config", name) if app else None
+    return app, live
 
 
 def ensure_started(name, ctx):
@@ -40,6 +82,7 @@ def ensure_started(name, ctx):
     if a and a.get("state") in ("STOPPED", "CRASHED"):
         ctx.log(f"{name}: state {a.get('state')} after deploy -- starting")
         rt.midclt("app.start", name, job=True)
+        invalidate_app_cache(ctx, name)
 
 
 def container_status(name):
@@ -75,12 +118,17 @@ def wait_running(name, ctx, timeout=None):
         rt._sleep(rt.POLL)
 
 
-def container_pid(app, service):
+def container_id(app, service):
     out = rt.sh(["docker", "ps", "-q", "--filter", f"label=com.docker.compose.project=ix-{app}",
                  "--filter", f"label=com.docker.compose.service={service}"], timeout=30).stdout.split()
     if not out:
         raise RuntimeError(f"no running container for {app}/{service}")
-    r = rt.sh(["docker", "inspect", "-f", "{{.State.Pid}}", out[0]], timeout=30)
+    return out[0]
+
+
+def container_pid(app, service):
+    cid = container_id(app, service)
+    r = rt.sh(["docker", "inspect", "-f", "{{.State.Pid}}", cid], timeout=30)
     if r.returncode != 0:
         raise RuntimeError(f"docker inspect {app}/{service} failed")
     return r.stdout.strip()
@@ -102,14 +150,15 @@ def container_restarts(app):
     return out
 
 
-def _http_probe(url, insecure=False, expect=None, netns_pid=None):
-    """Run an HTTP(S) health probe directly or inside a container's network namespace."""
+def _http_probe(url, insecure=False, expect=None, netns_pid=None, method="GET", timeout=10):
+    """Run an HTTP(S) probe or reload request directly or inside a container's network namespace."""
     if netns_pid is not None:
         script = (
             "import ssl, sys, urllib.request\n"
-            "u, ins, exp = sys.argv[1], sys.argv[2] == '1', sys.argv[3]\n"
+            "u, ins, exp, meth, to = sys.argv[1], sys.argv[2] == '1', sys.argv[3], sys.argv[4], int(sys.argv[5])\n"
             "ctx = ssl._create_unverified_context() if ins else None\n"
-            "with urllib.request.urlopen(u, timeout=10, context=ctx) as r:\n"
+            "req = urllib.request.Request(u, data=(b'' if meth == 'POST' else None), method=meth)\n"
+            "with urllib.request.urlopen(req, timeout=to, context=ctx) as r:\n"
             "    body = r.read(65536).decode('utf-8', 'replace')\n"
             "    if r.status >= 400:\n"
             "        raise SystemExit(f'HTTP {r.status}')\n"
@@ -117,12 +166,13 @@ def _http_probe(url, insecure=False, expect=None, netns_pid=None):
             "        raise SystemExit(f'body missing {exp!r}')\n"
         )
         r = rt.sh(["nsenter", f"--net=/proc/{netns_pid}/ns/net", sys.executable, "-c", script,
-                   url, "1" if insecure else "0", expect or ""], timeout=20)
+                   url, "1" if insecure else "0", expect or "", method, str(int(timeout))], timeout=int(timeout) + 10)
         if r.returncode != 0:
             raise RuntimeError((r.stderr.strip().splitlines() or r.stdout.strip().splitlines() or ["http probe failed"])[-1])
         return
     c = ssl._create_unverified_context() if insecure else None
-    with rt.urllib.request.urlopen(url, timeout=10, context=c) as r:
+    req = rt.urllib.request.Request(url, data=(b"" if method == "POST" else None), method=method) if method != "GET" else url
+    with rt.urllib.request.urlopen(req, timeout=int(timeout), context=c) as r:
         body = r.read(65536).decode("utf-8", "replace")
         if r.status >= 400:
             raise RuntimeError(f"HTTP {r.status}")
@@ -130,14 +180,41 @@ def _http_probe(url, insecure=False, expect=None, netns_pid=None):
             raise RuntimeError(f"body missing {expect!r}")
 
 
-def healthy(meta, name, ctx):
+def reload_app(name, reload_spec, ctx):
+    """Attempt in-place config reload for file-only changes (http_post, signal, or method=none).
+    Raises RuntimeError on failure so the caller can fall back cleanly to app.redeploy."""
+    method = reload_spec.get("method")
+    if method == "none":
+        ctx.log(f"{name}: config hot-reloaded by app watcher (no container restart)")
+        return True
+    svc = reload_spec.get("service", name)
+    timeout = int(reload_spec.get("timeout", 15))
+    if "http_post" in reload_spec:
+        use_netns = reload_spec.get("netns", True)
+        pid = rt.container_pid(name, svc) if use_netns else None
+        rt._http_probe(reload_spec["http_post"], bool(reload_spec.get("insecure")),
+                       reload_spec.get("expect"), netns_pid=pid, method="POST", timeout=timeout)
+        ctx.log(f"{name}: reloaded in-place via POST {reload_spec['http_post']}")
+        return True
+    if "signal" in reload_spec:
+        sig = str(reload_spec["signal"])
+        cid = container_id(name, svc)
+        r = rt.sh(["docker", "kill", f"--signal={sig}", cid], timeout=timeout)
+        if r.returncode != 0:
+            raise RuntimeError(r.stderr.strip()[-300:] or f"docker kill {sig} failed")
+        ctx.log(f"{name}: reloaded in-place via signal {sig}")
+        return True
+    raise RuntimeError(f"invalid reload spec for {name}")
+
+
+def healthy(meta, name, ctx, timeout_override=None, skip_min_ready=False):
     """Probe after RUNNING. Supports tcp and http inside `netns: <service>`, `expect` body checks, and `min_ready`
     restart-stability confirmation."""
     h = meta.get("health")
     if not h:
         return True
     expect = h.get("expect")
-    min_ready = int(h.get("min_ready", rt.cfg_get(ctx.cfg, "min_ready_seconds")) or 0)
+    min_ready = 0 if skip_min_ready else int(h.get("min_ready", rt.cfg_get(ctx.cfg, "min_ready_seconds")) or 0)
 
     def probe_once():
         if "tcp" in h and h.get("netns"):
@@ -157,7 +234,8 @@ def healthy(meta, name, ctx):
         else:
             rt._http_probe(h["http"], bool(h.get("insecure")), expect)
 
-    deadline, err = rt._now() + int(h.get("timeout", 120)), None
+    budget = int(timeout_override if timeout_override is not None else h.get("timeout", 120))
+    deadline, err = rt._now() + budget, None
     while rt._now() < deadline:
         try:
             probe_once()
@@ -179,6 +257,37 @@ def healthy(meta, name, ctx):
             rt._sleep(5)
     ctx.log(f"{name}: health probe failed: {err}; containers: {rt.container_status(name)}")
     return False
+
+
+def ensure_datasets(meta, ctx, name):
+    """Create declared ZFS datasets via TrueNAS middleware if missing (create-only; never deletes datasets).
+    Fast-paths via os.path.ismount('/mnt/<dataset>') so existing datasets incur zero midclt overhead."""
+    changed = False
+    for ds in meta.get("datasets") or []:
+        ds_name = ds["name"].strip("/")
+        mountpoint = f"/mnt/{ds_name}"
+        exists = os.path.ismount(mountpoint)
+        if not exists:
+            q = rt.midclt("pool.dataset.query", json.dumps([["id", "=", ds_name]]))
+            exists = bool(q)
+        if not exists:
+            if os.path.lexists(mountpoint) and os.path.isdir(mountpoint) and os.listdir(mountpoint):
+                raise RuntimeError(f"dataset {ds_name}: non-empty directory exists at {mountpoint} -- migrate by hand")
+            props = dict(ds.get("properties") or {})
+            payload = {"name": ds_name, **props}
+            ctx.log(f"{name}: create ZFS dataset {ds_name}" + (" (dry-run)" if ctx.dry else ""))
+            if not ctx.dry:
+                rt.midclt("pool.dataset.create", payload=payload)
+            changed = True
+        if ("owner" in ds or "mode" in ds) and (exists or not ctx.dry):
+            dir_spec = {"path": mountpoint}
+            if "owner" in ds:
+                dir_spec["owner"] = ds["owner"]
+            if "mode" in ds:
+                dir_spec["mode"] = ds["mode"]
+            if os.path.isdir(mountpoint):
+                changed |= rt.ensure_dir(dir_spec, ctx, name)
+    return changed
 
 
 def load_networks(path):

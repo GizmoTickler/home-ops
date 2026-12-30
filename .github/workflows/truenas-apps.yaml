@@ -27,10 +27,50 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The job name ("Lint nas01 apps") is the check the reconciler's CI gate requires before it deploys a commit
       # (config.json ci_gate.check_name) -- rename both together.
-      - name: Lint
+      - name: Lint & compose config
         run: |
           python3 -m pip install --quiet pyyaml pytest prometheus-client
           python3 -m py_compile truenas/reconciler/*.py truenas/reconciler/reconciler_lib/*.py truenas/host/*.py
           python3 truenas/reconciler/lint.py truenas/apps
+          python3 truenas/reconciler/ci_validate.py --compose-only
       - name: Reconciler unit tests
         run: python3 -m pytest -q -p no:cacheprovider truenas/reconciler/tests
+
+  pr-validate-diff:
+    if: github.event_name == 'pull_request'
+    name: Validate & Diff nas01 apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Validate affected apps & generate diff
+        run: |
+          python3 -m pip install --quiet pyyaml
+          python3 truenas/reconciler/ci_validate.py \
+            --base-ref "${{ github.event.pull_request.base.sha }}" \
+            --validate-images \
+            --markdown-out /tmp/truenas-diff.md
+          cat /tmp/truenas-diff.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Comment PR diff
+        if: always() && hashFiles('/tmp/truenas-diff.md') != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- truenas-apps-diff -->';
+            const body = marker + '\n' + fs.readFileSync('/tmp/truenas-diff.md', 'utf8');
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const existing = comments.find(c => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }

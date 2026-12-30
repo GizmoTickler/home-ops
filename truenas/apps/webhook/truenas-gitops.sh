@@ -1,7 +1,8 @@
 #!/bin/sh
 # Wake nas01's host apps-gitops systemd.path watcher on a verified GitHub webhook delivery.
 # Runs inside the unprivileged webhook container: zero payload bytes ever touch the host;
-# this script only creates a 0-byte /trigger/poke file for main branch pushes or green CI.
+# this script only creates a 0-byte /trigger/poke file when `Lint nas01 apps` completes green on main
+# (avoiding wasted ci-gate:held runs on raw `push` before CI finishes).
 set -eu
 
 [ "${GH_REPO:-}" = "GizmoTickler/home-ops" ] || exit 0
@@ -9,9 +10,6 @@ set -eu
 case "${GITHUB_EVENT:-}" in
   ping)
     exit 0
-    ;;
-  push)
-    [ "${GH_REF:-}" = "refs/heads/main" ] || exit 0
     ;;
   check_run)
     [ "${GH_ACTION:-}" = "completed" ] || exit 0

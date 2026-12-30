@@ -3,23 +3,26 @@
 # Keys are matched verbatim and section-blind: qBittorrent 5.x keeps the WebUI keys unprefixed under [WebUI]
 # (the port comes from QBT_WEBUI_PORT).
 ini:
-  - path: /mnt/flashstor/apps/qbittorrent-config/qBittorrent/qBittorrent.conf
-    set:
-      # Envoy only (fixed 172.31.200.254; every Envoy route to qBittorrent is behind Pocket ID OAuth2).
-      # *arr/qui authenticate with op://Infrastructure/qbittorrent/QBITTORRENT_USERNAME/PASSWORD.
-      'AuthSubnetWhitelist': "127.0.0.1/32, 172.31.200.254/32"
-      'AuthSubnetWhitelistEnabled': "true"
-      # Bind torrent traffic to the AirVPN tunnel: tun0 (gluetun default VPN_INTERFACE) exists only inside gluetun's netns (shared with qbittorrent).
-      # If the tunnel is down qBittorrent cannot bind at all (kill-switch, on top of gluetun's firewall).
-      'Session\Interface': "tun0"
-      'Session\InterfaceName': "tun0"
-      'Session\InterfaceAddress': ""
+- path: /mnt/flashstor/apps/qbittorrent-config/qBittorrent/qBittorrent.conf
+  set:
+    AuthSubnetWhitelist: 127.0.0.1/32, 172.31.200.254/32
+    AuthSubnetWhitelistEnabled: 'true'
+    Session\Interface: tun0
+    Session\InterfaceName: tun0
+    Session\InterfaceAddress: ''
 health:
-  tcp: 127.0.0.1:8080      # probed inside the container (netns): the host can't reach its own macvlan IPs
-  netns: qbittorrent       # = gluetun's netns (network_mode: service:gluetun)
-  timeout: 300            # large torrent sets load fastresume before the WebUI listens
+  tcp: 127.0.0.1:8080
+  netns: qbittorrent
+  timeout: 300
 ui:
   title: qBittorrent
-  description: "Torrent client — VPN-only egress via one AirVPN tunnel (gluetun)"
+  description: "Torrent client \u2014 VPN-only egress via one AirVPN tunnel (gluetun)"
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/qbittorrent.png
   home: https://www.qbittorrent.org
+ingress:
+  host: qbittorrent
+  port: 8080
+  auth: pocket-id
+  health_check: /
+east_west:
+- media_cluster

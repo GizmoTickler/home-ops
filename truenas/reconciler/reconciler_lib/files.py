@@ -1,6 +1,6 @@
-"""Symlink-safe file/dir/ini operations, JSON state persistence, UI metadata, and drift fingerprints."""
+"""Symlink-safe file/dir/ini operations, compose default injection, JSON state persistence, UI metadata, and drift."""
 
-import hashlib, hmac, json, os, secrets as _secrets, stat, tempfile, time
+import copy, hashlib, hmac, json, os, re, secrets as _secrets, stat, tempfile, time
 import yaml
 
 from . import runtime as rt
@@ -9,6 +9,78 @@ from . import runtime as rt
 def parse_owner(o):
     u, g = (o or "0:0").split(":")
     return int(u), int(g)
+
+
+def parse_duration(spec):
+    """Parse duration string like '2h', '30m', '1d', '90s', '0'/'indefinite' -> seconds or None (indefinite)."""
+    if spec is None:
+        return 7200
+    s = str(spec).strip().lower()
+    if s in ("0", "indefinite", "forever", "none", "inf"):
+        return None
+    m = re.fullmatch(r"(\d+)\s*([smhd])?", s)
+    if not m:
+        raise ValueError(f"invalid duration {spec!r} (expected e.g. 30m, 2h, 1d, or indefinite)")
+    val, unit = int(m.group(1)), m.group(2) or "s"
+    mult = {"s": 1, "m": 60, "h": 3600, "d": 86400}[unit]
+    return val * mult
+
+
+def apply_compose_defaults(src, defaults_doc=None, meta=None):
+    """Merge safe universal compose defaults (from truenas/defaults.yaml) into a deep copy of `src`.
+    Never overrides explicitly declared keys; returns `src` untouched when defaults_doc is empty or disabled."""
+    if not defaults_doc or not isinstance(src, dict):
+        return src
+    if (meta or {}).get("defaults") is False:
+        return src
+    svc_defaults = (defaults_doc or {}).get("service") or {}
+    if not svc_defaults:
+        return src
+    out = copy.deepcopy(src)
+    xrec = out.pop("x-reconciler", None)
+    if isinstance(xrec, dict) and xrec.get("defaults") is False:
+        return out
+    svcs = out.get("services")
+    if not isinstance(svcs, dict):
+        return out
+    for svc in svcs.values():
+        if not isinstance(svc, dict):
+            continue
+        if "restart" in svc_defaults and "restart" not in svc:
+            svc["restart"] = svc_defaults["restart"]
+        if "logging" in svc_defaults and "logging" not in svc:
+            svc["logging"] = copy.deepcopy(svc_defaults["logging"])
+        if "environment" in svc_defaults and isinstance(svc_defaults["environment"], dict):
+            env = svc.get("environment")
+            if env is None:
+                svc["environment"] = copy.deepcopy(svc_defaults["environment"])
+            elif isinstance(env, dict):
+                for ek, ev in svc_defaults["environment"].items():
+                    env.setdefault(ek, ev)
+        if "sysctls" in svc_defaults and isinstance(svc_defaults["sysctls"], dict):
+            nm = str(svc.get("network_mode") or "")
+            if not (nm == "host" or nm.startswith(("service:", "container:"))):
+                sc = svc.get("sysctls")
+                if sc is None:
+                    svc["sysctls"] = copy.deepcopy(svc_defaults["sysctls"])
+                elif isinstance(sc, dict):
+                    for sk, sv in svc_defaults["sysctls"].items():
+                        sc.setdefault(sk, sv)
+                elif isinstance(sc, list):
+                    existing = {x.split("=", 1)[0] for x in sc if isinstance(x, str) and "=" in x}
+                    for sk, sv in svc_defaults["sysctls"].items():
+                        if sk not in existing:
+                            sc.append(f"{sk}={sv}")
+    return out
+
+
+def load_defaults(checkout):
+    """Load optional truenas/defaults.yaml from `checkout`."""
+    p = os.path.join(checkout, "truenas", "defaults.yaml")
+    if not os.path.isfile(p):
+        return None
+    with open(p) as f:
+        return yaml.safe_load(f) or {}
 
 
 def ensure_dir(d, ctx, name):

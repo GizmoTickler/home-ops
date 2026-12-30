@@ -17,3 +17,6 @@ ui:
   description: Book library (MariaDB sidecar; Pocket ID login via its own OIDC)
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/booklore.png
   home: https://github.com/grimmory-tools/grimmory
+ingress:
+  host: grimmory
+  port: 6060

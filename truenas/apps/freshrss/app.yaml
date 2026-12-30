@@ -7,3 +7,12 @@ ui:
   description: RSS reader (Pocket ID login via its own OIDC)
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/freshrss.png
   home: https://freshrss.org
+ingress:
+  host: rss
+  port: 8080
+  request_headers:
+    X-Forwarded-Proto: https
+    X-Forwarded-Host: rss.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
+    X-Forwarded-Port: '443'
+  gatus:
+    status: 401

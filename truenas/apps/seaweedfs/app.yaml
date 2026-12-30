@@ -2,6 +2,10 @@ health:
   tcp: 192.168.123.152:443
 ui:
   title: SeaweedFS
-  description: "S3-compatible object store"
+  description: S3-compatible object store
   icon: https://raw.githubusercontent.com/seaweedfs/seaweedfs/master/note/seaweedfs.png
   home: https://github.com/seaweedfs/seaweedfs
+gatus:
+  name: SeaweedFS (S3)
+  url: https://s3.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}
+  status: 403
