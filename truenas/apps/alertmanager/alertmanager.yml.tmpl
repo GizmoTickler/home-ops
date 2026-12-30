@@ -21,6 +21,14 @@ route:
       group_interval: 5m
       repeat_interval: 24h
       matchers: [severity=info]
+    # Non-blocking fan-out to internal n8n -> dev0 Antigravity triage (pushover below always pages independently).
+    - receiver: n8n-triage
+      continue: true
+      group_wait: 1m
+      group_interval: 10m
+      repeat_interval: 6h
+      matchers:
+        - alertname=~"AAPJobFailuresDetected|AAPLicenseCapacityExhausted|AAPControllerDown|ZoneCore.*|GatusEndpointDown|ContainerOOMKilled|SC01.*"
     - receiver: pushover
       group_wait: 1m
       repeat_interval: 24h
@@ -42,6 +50,14 @@ receivers:
   - name: heartbeat
     webhook_configs:
       - url: "{{ op://Infrastructure/alertmanager/ALERTMANAGER_HEARTBEAT_URL }}"
+  - name: n8n-triage
+    webhook_configs:
+      - url: "https://n8n.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}/webhook/alertmanager-triage"
+        send_resolved: false
+        http_config:
+          authorization:
+            type: Bearer
+            credentials: "{{ op://Infrastructure/n8n/ALERTMANAGER_TRIAGE_TOKEN }}"
   - name: pushover
     pushover_configs:
       - html: true
