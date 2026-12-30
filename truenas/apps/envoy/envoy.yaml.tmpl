@@ -1241,6 +1241,7 @@ static_resources:
                       if enc ~= "" and enc ~= "identity" then return end
                       local cl = tonumber(h:get("content-length") or "")
                       if cl and cl > 524288 then return end
+                      h:remove("etag")
                       local body = response_handle:body()
                       if not body then return end
                       local len = body:length()
@@ -1257,8 +1258,6 @@ static_resources:
                       if not pos then return end
                       local out = string.sub(raw, 1, pos - 1) .. PILL .. string.sub(raw, pos)
                       body:setBytes(out)
-                      h:replace("content-length", tostring(#out))
-                      h:remove("etag")
                     end
           - name: envoy.filters.http.router
             typed_config:
