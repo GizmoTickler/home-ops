@@ -59,6 +59,12 @@ def gate_decide(head, current, candidates, check, is_ancestor, same_tree):
     Returns (target, status, reason) with status in pass | unchanged | held | outage."""
     if current and same_tree(head, current):
         return head, "unchanged", "truenas/ unchanged since the deployed commit"
+    if candidates and head and head != candidates[0] and same_tree(head, candidates[0]):
+        try:
+            if check(head) == "success":
+                return head, "pass", f"{head[:8]} passed (same truenas/ tree as {candidates[0][:8]})"
+        except rt.GateAPIError as e:
+            return current or None, "outage", f"{e} -- staying on the deployed commit (fail closed)"
     skipped = []
     try:
         for c in candidates:

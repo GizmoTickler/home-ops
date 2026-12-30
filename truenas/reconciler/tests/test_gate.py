@@ -61,6 +61,19 @@ def test_commit_without_check_is_skipped():
     assert (t, s) == ("c2", "held")
 
 
+def test_multi_commit_push_tip_check_passes_same_truenas_tree():
+    """When a push has [truenas commit c3, non-truenas tip HEAD], GitHub checks HEAD (same truenas/ tree)."""
+    calls = []
+
+    def check(c):
+        calls.append(c)
+        return "success" if c == "HEAD" else "none"
+
+    t, s, _ = rc.gate_decide("HEAD", "cur", ["c3", "cur"], check, lambda a, b: False,
+                             lambda a, b: {a, b} == {"HEAD", "c3"})
+    assert (t, s) == ("HEAD", "pass") and calls == ["HEAD"]
+
+
 def test_never_rewinds_past_deployed_commit():
     (t, s, why), calls = decide({"c3": "failure", "old": "success"}, ["c3", "cur", "old"], ancestors={"old"})
     assert (t, s) == ("cur", "held") and calls == ["c3"]
