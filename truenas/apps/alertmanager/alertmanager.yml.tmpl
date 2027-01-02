@@ -36,6 +36,14 @@ route:
       repeat_interval: 6h
       matchers:
         - alertname=~"AAP.*|ZoneCore.*|GatusEndpointDown|ContainerOOMKilled|SC01.*|Disk.*|NodeRAID.*|Cellular.*|EdgeConntrack.*|UniFi.*|BackupGatewayDown"
+    # Non-blocking fan-out to AAP Event-Driven Ansible (EDA) for automated remediation/compliance audits.
+    - receiver: eda-remediation
+      continue: true
+      group_wait: 1m
+      group_interval: 10m
+      repeat_interval: 6h
+      matchers:
+        - alertname=~"GatusTLSCertificateExpiringSoon|UniFiPolicyDrift|UXGBBRDegraded|UXGWanSentinelDown|CellularMonitorDown|CellularWatchdogDown|CellularMSSClampMissing|CellularFailoverBlackholed"
     - receiver: pushover
       group_wait: 1m
       repeat_interval: 24h
@@ -65,6 +73,14 @@ receivers:
           authorization:
             type: Bearer
             credentials: "{{ op://Infrastructure/n8n/ALERTMANAGER_TRIAGE_TOKEN }}"
+  - name: eda-remediation
+    webhook_configs:
+      - url: "https://aap.{{ op://Infrastructure/cluster-config/SECRET_DOMAIN }}/eda-event-streams/api/eda/v1/external_event_stream/7c117c85-4fb8-4142-8572-1ac452152040/post/"
+        send_resolved: false
+        http_config:
+          authorization:
+            type: Bearer
+            credentials: "{{ op://Infrastructure/AAP-EDA/ALERTMANAGER_EDA_TOKEN }}"
   - name: pushover
     pushover_configs:
       - html: true
