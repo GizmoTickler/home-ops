@@ -85,7 +85,7 @@ services:
     logging: *logging
 
   mtls-proxy:
-    image: docker.io/alpine/socat:1.8.1.3@sha256:c20bdf9720e300a0bf4995b28f795e45ff76ad1ad154a659e8e5f4e8e91e9ef6
+    image: docker.io/alpine/socat:1.8.1.3@sha256:6571c0947cab25916553097dc2a190f2011ec7b6ffbeaca64da24fcf9f9352f6
     restart: unless-stopped
     network_mode: service:spanner-omni
     environment:
